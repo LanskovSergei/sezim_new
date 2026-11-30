@@ -75,6 +75,11 @@ export function PsyCard({
       {reason && <div className="warn">{reason}</div>}
 
       <div className="badges">
+        {psy.languages.map((lang) => (
+          <span key={lang} className="badge">
+            {LANGUAGE_LABELS[lang]}
+          </span>
+        ))}
         {topics.slice(0, open ? topics.length : 3).map((t) => (
           <span key={t} className={`badge ${highlight.includes(t) ? "paid" : ""}`}>
             {t}
@@ -133,20 +138,19 @@ export function PsyCard({
           </>
         )}
       </div>
-      <div className="header" style={{ marginTop: 12, marginBottom: 0, gap: 8 }}>
+      <div className="header" style={{ marginTop: 12 }}>
+        <span className="hint">Сессия 50 мин</span>
         <strong>{formatMoney(psy.price)}</strong>
-        <div className="row" style={{ alignItems: "center" }}>
-          {onCompare && (
-            <label className="compare-check">
-              <input type="checkbox" checked={!!comparing} onChange={onCompare} />
-              Сравнить
-            </label>
-          )}
-          <button className="btn small" onClick={onPick} disabled={!note && nearest === null}>
-            {actionLabel}
-          </button>
-        </div>
       </div>
+      {onCompare && (
+        <label className="compare-check" style={{ marginBottom: 8 }}>
+          <input type="checkbox" checked={!!comparing} onChange={onCompare} />
+          Сравнить
+        </label>
+      )}
+      <button className="btn" onClick={onPick} disabled={!note && nearest === null}>
+        {actionLabel}
+      </button>
     </div>
   );
 }

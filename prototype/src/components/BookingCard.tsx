@@ -17,19 +17,26 @@ export function BookingCard({ booking, past = false, children }: Props) {
   const cancelled = booking.status === "cancelled";
   return (
     <div className="card static">
-      <div className="row" style={{ alignItems: "center", marginBottom: 10 }}>
+      <div className="header" style={{ marginBottom: 8 }}>
+        <span className="hint">{past ? "Прошедшая сессия" : "Ближайшая сессия"}</span>
+        <span className={`badge end ${cancelled ? "" : past ? "" : "confirmed"}`}>
+          {cancelled ? "Отменена" : past ? "Прошла" : "Подтверждена"}
+        </span>
+      </div>
+      <div className="slot">{booking.slotLabel}</div>
+      <div className="pay-person">
         <Avatar name={booking.psychologistName} src={psy?.photo} />
         <div className="grow">
           <strong>{booking.psychologistName}</strong>
           {psy && <div className="hint">{psy.method}</div>}
+          <div className="hint">Онлайн-сессия</div>
         </div>
-        <span className={`badge end ${past || cancelled ? "" : "paid"}`}>
-          {cancelled ? "Отменена" : past ? "Прошла" : "Оплачено"}
-        </span>
       </div>
-      <div className="slot">{booking.slotLabel}</div>
-      <div className="hint">
-        Сессия 50 мин · {formatMoney(booking.amount)} · {PAYMENT_LABELS[booking.method]}
+      <div className="header" style={{ marginBottom: 0 }}>
+        <span className="hint">
+          {cancelled ? "Отменена" : "Оплачено"} · {PAYMENT_LABELS[booking.method]}
+        </span>
+        <strong>{formatMoney(booking.amount)}</strong>
       </div>
       {cancelled && (
         <div className="hint" style={{ marginTop: 8 }}>

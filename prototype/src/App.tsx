@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Cabinet } from "./Cabinet";
 import { PsychologistCabinet } from "./PsychologistCabinet";
-import { DemoPanel } from "./components/DemoPanel";
 import { Catalog } from "./screens/Catalog";
 import { SlotPicker } from "./screens/SlotPicker";
 import { VideoRoom } from "./screens/VideoRoom";
+import { Avatar } from "./components/Avatar";
 import { BookingCard } from "./components/BookingCard";
+import { Brand } from "./components/Brand";
+import logo from "./assets/sezim-logo.png";
+import chair from "./assets/home-chair.png";
 import { PsyCard } from "./components/PsyCard";
 import { TOPIC_GROUPS, UNSURE, psychologists } from "./data/psychologists";
 import { api } from "./api/client";
@@ -65,7 +68,6 @@ type Room = {
 };
 
 const FIRST_SESSION_DISCOUNT = 500;
-const DEMO_PHONE = "9001234567";
 const MAX_TOPICS = 5;
 
 const QUEUE_TITLES: Record<number, string> = {
@@ -422,44 +424,6 @@ export default function App() {
     clearSession();
   }
 
-  /** Режим показа: всё стереть и вернуться на главную. */
-  async function resetDemo() {
-    await api.resetDemo();
-    setFavorites([]);
-    clearSession();
-  }
-
-  /** Режим показа: войти клиентом с заполненной анкетой и сразу открыть подборку. */
-  async function demoClient() {
-    const demoQuiz: Quiz = {
-      ...emptyQuiz,
-      topics: ["Тревога и страхи", "Апатия и выгорание", "Нарушения сна"],
-      budget: 4000,
-    };
-    const list = await api.match(demoQuiz);
-    await api.requestCode(DEMO_PHONE);
-    const next = await api.verify(DEMO_PHONE, "1111");
-    await api.saveQuiz(next.id, demoQuiz);
-    if ((await api.moods(next.id)).length === 0) await api.seedDemoMoods(next.id);
-    setQuiz(demoQuiz);
-    setSavedQuiz(demoQuiz);
-    setMatches(list);
-    setUser(next);
-    setPhone(DEMO_PHONE);
-    setBookings(await api.bookings(next.id));
-    setTherapist(null);
-    setRoom(null);
-    setFromCabinet(false);
-    setWanted(null);
-    setStep("time");
-  }
-
-  async function demoTherapist() {
-    await api.logout();
-    clearSession();
-    await enterTherapist();
-  }
-
   function toggleTopic(topic: string) {
     const on = quiz.topics.includes(topic);
     let next: string[];
@@ -503,57 +467,52 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <DemoPanel
-        where={
-          step === "therapist" || (step === "video" && room?.role === "psychologist")
-            ? "Психолог"
-            : user
-              ? "Клиент"
-              : "Гость"
-        }
-        onReset={resetDemo}
-        onClient={demoClient}
-        onTherapist={demoTherapist}
-      />
       <div className={`phone ${["cabinet", "therapist", "video"].includes(step) ? "fit" : ""}`}>
         {step === "landing" && (
           <div className="screen landing">
-            <span className="eyebrow">Онлайн-психологи · RU · KZ · UZ · KG · AZ · TR</span>
-            <h1>Психолог, который свободен, когда удобно вам</h1>
-            <p>
-              Ответьте на 3 вопроса и выберите удобное время — покажем подходящих психологов,
-              свободных именно тогда. Сессии по видео прямо на сайте.
-            </p>
-            <ul className="perks">
-              <li>{psychologists.length} специалистов с проверенными дипломами и отзывами</li>
-              <li>
-                Сессия от {formatMoney(Math.min(...psychologists.map((p) => p.price)))}, первая —
-                со скидкой {formatMoney(FIRST_SESSION_DISCOUNT)}
-              </li>
-              <li>Горящие окна на ближайшие 48 часов — ещё −{HOT_DISCOUNT * 100}%</li>
-              <li>Перенос и отмена бесплатно за 24 часа</li>
-            </ul>
+            <header className="home-bar">
+              <img className="brand-logo" src={logo} alt="sezim" />
+              <span className="home-tools" aria-hidden="true">
+                <span className="home-device">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <rect x="4.2" y="1.6" width="7.6" height="12.8" rx="3.4" stroke="white" strokeWidth="1.6" />
+                  </svg>
+                </span>
+                <span className="home-menu">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </span>
+            </header>
+            <h1>
+              Найдите своего
+              <br />
+              психолога
+            </h1>
+            <img className="home-hero" src={chair} alt="" />
+            <p className="home-caption">Индивидуальные онлайн-сессии</p>
             <button className="btn" onClick={() => setStep("quiz1")}>
-              Подобрать психолога
+              подобрать психолога →
             </button>
-            <button
-              className="btn secondary"
-              style={{ marginTop: 10 }}
-              onClick={() => {
-                setCatalogBack("landing");
-                setCatalogFavOnly(false);
-                setStep("catalog");
-              }}
-            >
-              Смотреть всех специалистов
-            </button>
-            <button className="link-btn" style={{ marginTop: 14 }} onClick={() => setStep("auth")}>
-              Уже есть аккаунт — войти
-            </button>
-            <button className="therapist-entry mt-auto" onClick={() => setStep("therapistLogin")}>
-              <strong>Я психолог</strong>
-              <span className="hint">Кабинет специалиста: расписание, клиенты, выплаты</span>
-            </button>
+            <nav className="home-links">
+              <button
+                className="link-btn"
+                onClick={() => {
+                  setCatalogBack("landing");
+                  setCatalogFavOnly(false);
+                  setStep("catalog");
+                }}
+              >
+                Все специалисты
+              </button>
+              <button className="link-btn" onClick={() => setStep("auth")}>
+                Войти
+              </button>
+              <button className="link-btn" onClick={() => setStep("therapistLogin")}>
+                Я психолог
+              </button>
+            </nav>
           </div>
         )}
 
@@ -611,15 +570,14 @@ export default function App() {
               ← Назад
             </button>
             <Progress n={2} />
-            <h2>Что вас сейчас беспокоит?</h2>
-            <p>Выберите до {MAX_TOPICS} тем или опишите своими словами.</p>
+            <h2>Что вас беспокоит?</h2>
+            <p>Мы здесь, чтобы помочь вам найти своего психолога.</p>
 
             <label className="story">
-              <span className="hint">Своими словами</span>
               <textarea
                 rows={3}
                 value={quiz.story}
-                placeholder="Например: тяжело засыпать, постоянно переживаю из-за работы"
+                placeholder="Опишите в двух-трёх предложениях. Мы тут, чтобы помочь вам."
                 onChange={(e) => {
                   setQuiz({ ...quiz, story: e.target.value });
                   setGuess(null);
@@ -701,8 +659,11 @@ export default function App() {
                 {UNSURE}
               </button>
             </div>
-            <button className="btn mt-auto" onClick={() => setStep("quiz3")}>
-              Продолжить
+            <button
+              className={`btn mt-auto ${quiz.story.trim() ? "progress fill-40" : ""}`}
+              onClick={() => setStep("quiz3")}
+            >
+              {quiz.story.trim() ? "далее" : "подобрать психолога →"}
             </button>
           </div>
         )}
@@ -713,28 +674,38 @@ export default function App() {
               ← Назад
             </button>
             <Progress n={3} />
-            <h2>С кем вам будет комфортнее?</h2>
-            <p>Метод работы, язык и образование можно уточнить потом в каталоге.</p>
-            <div className="queue-title">Пол специалиста</div>
-            <OptionRow
-              options={GENDER_OPTIONS}
-              value={quiz.gender}
-              onChange={(gender) => setQuiz({ ...quiz, gender })}
-            />
-            <div className="queue-title">Возраст специалиста</div>
-            <OptionRow
-              options={AGE_OPTIONS}
-              value={quiz.age}
-              onChange={(age) => setQuiz({ ...quiz, age })}
-            />
-            <div className="queue-title">Комфортная цена за сессию</div>
-            <OptionRow
-              options={BUDGET_OPTIONS}
-              value={quiz.budget}
-              onChange={(budget) => setQuiz({ ...quiz, budget })}
-            />
-            <button className="btn mt-auto" onClick={finishQuiz}>
-              Подобрать специалистов
+            <h2>Давайте немного уточним</h2>
+            <p>Так мы подберём подходящего психолога.</p>
+            <div className="ask-card">
+              <strong>Какого пола должен быть психолог?</strong>
+              <OptionRow
+                options={
+                  (["male", "female", "any"] as const).map(
+                    (id) => GENDER_OPTIONS.find(([value]) => value === id)!,
+                  )
+                }
+                value={quiz.gender}
+                onChange={(gender) => setQuiz({ ...quiz, gender })}
+              />
+            </div>
+            <div className="ask-card">
+              <strong>Возраст специалиста</strong>
+              <OptionRow
+                options={AGE_OPTIONS}
+                value={quiz.age}
+                onChange={(age) => setQuiz({ ...quiz, age })}
+              />
+            </div>
+            <div className="ask-card">
+              <strong>Какая стоимость сессии вам комфортна?</strong>
+              <OptionRow
+                options={BUDGET_OPTIONS}
+                value={quiz.budget}
+                onChange={(budget) => setQuiz({ ...quiz, budget })}
+              />
+            </div>
+            <button className="btn progress fill-70 mt-auto" onClick={finishQuiz}>
+              далее
             </button>
           </div>
         )}
@@ -754,23 +725,24 @@ export default function App() {
               {selected && slot
                 ? "Войдите, чтобы оплатить"
                 : fromQuiz
-                  ? "Сохраните подборку"
+                  ? "Мы подобрали самых подходящих вам психологов"
                   : "Вход в личный кабинет"}
             </h2>
             <p>
               {fromQuiz
-                ? `Мы нашли ${matches.filter((m) => m.queue < 4).length || matches.length} подходящих специалистов. Войдите, чтобы увидеть подборку.`
+                ? "Авторизуйтесь, чтобы открыть и сохранить подборку."
                 : "Войдите по номеру телефона или через Google, Apple, Telegram."}
             </p>
             {phoneInput}
             {error && <p className="error">{error}</p>}
+            {fromQuiz && <p className="hint">Демовход. Код не отправляется.</p>}
             <button
               className="btn"
               onClick={async () => {
                 if (await sendCode()) setStep("otp");
               }}
             >
-              Получить код
+              получить код
             </button>
             <p className="hint" style={{ marginTop: 10 }}>
               Код пришлём в WhatsApp или Telegram, если их нет — по SMS. Номер проверяем один
@@ -887,10 +859,11 @@ export default function App() {
 
         {step === "matches" && wanted && (
           <div className="screen" style={{ overflowY: "auto" }}>
+            <Brand step={2} />
             <button className="back" onClick={() => setStep("time")}>
               ← К выбору времени
             </button>
-            <h2>Свободны в это время</h2>
+            <h2>Выберите психолога</h2>
             <div className="wanted">
               <div className="grow">
                 <strong>{wanted.label}</strong>
@@ -941,7 +914,7 @@ export default function App() {
                     note={`${psy.gender === "female" ? "Свободна" : "Свободен"} ${wanted.label}`}
                     favorite={favorites.includes(psy.id)}
                     onFavorite={() => toggleFavorite(psy.id)}
-                    actionLabel={`Записаться · ${formatMoney(slotPrice(psy.price, wanted.startsAt))}`}
+                    actionLabel="Выбрать психолога →"
                     onPick={() => bookWanted(psy)}
                     onOtherTime={() => pickPsychologist(psy, "matches")}
                   />
@@ -1067,57 +1040,74 @@ export default function App() {
 
         {step === "checkout" && selected && slot && (
           <div className="screen" style={{ overflowY: "auto" }}>
+            <Brand step={3} />
             <button className="back" onClick={() => setStep(checkoutBack)}>
-              ← {checkoutBack === "matches" ? "К психологам на это время" : "Изменить время"}
+              ← {checkoutBack === "matches" ? "К выбору психолога" : "Изменить время"}
             </button>
-            <h2>Оформление сессии</h2>
-            <p>
-              {selected.name} · {slot.label}
-            </p>
-            <div className="queue-title" style={{ marginTop: 0 }}>
-              Чем оплатить
+            <h2>Оплата сессии</h2>
+            <div className="pay-person">
+              <Avatar name={selected.name} src={selected.photo} />
+              <div>
+                <strong>{selected.name}</strong>
+                <div className="hint">{selected.method}</div>
+              </div>
             </div>
-            {PAYMENT_OPTIONS.map((option) => (
-              <button
-                key={option.id}
-                className={`choice pay-option ${method === option.id ? "on" : ""}`}
-                aria-pressed={method === option.id}
-                onClick={() => setMethod(option.id)}
-              >
-                <strong>{option.label}</strong>
-                <div className="hint">{option.hint}</div>
-              </button>
-            ))}
-            <div className="card static">
+            <div className="pay-lines">
+              <strong>{slot.label}</strong>
+              <span className="hint">Формат: онлайн-сессия</span>
+            </div>
+            <div className="queue-title">Стоимость сессии</div>
+            <div className="header">
+              <span>Одна сессия</span>
+              <span>{formatMoney(selected.price)}</span>
+            </div>
+            {hotDiscount > 0 && (
               <div className="header">
-                <span>Сессия 50 мин</span>
-                <span>{formatMoney(selected.price)}</span>
+                <span>Горящее окно</span>
+                <span className="hot-price">−{formatMoney(hotDiscount)}</span>
               </div>
-              {hotDiscount > 0 && (
-                <div className="header">
-                  <span>Горящее окно</span>
-                  <span className="hot-price">−{formatMoney(hotDiscount)}</span>
-                </div>
-              )}
-              {discount > 0 && (
-                <div className="header">
-                  <span>Скидка на первую</span>
-                  <span>−{formatMoney(discount)}</span>
-                </div>
-              )}
-              <div className="header" style={{ marginBottom: 0 }}>
-                <strong>Итого</strong>
-                <strong>{formatMoney(total)}</strong>
+            )}
+            {discount > 0 && (
+              <div className="header">
+                <span>Скидка на первую</span>
+                <span>−{formatMoney(discount)}</span>
               </div>
+            )}
+            <div className="demo-note">
+              <strong>Демо-оплата</strong>
+              <span className="hint">Деньги не спишутся.</span>
             </div>
-            <p className="hint">
-              Отмена и перенос бесплатно, если до сессии больше 24 часов.
+            <div className="pay-total">
+              <strong>К оплате</strong>
+              <strong>{formatMoney(total)}</strong>
+            </div>
+            <div className="pay-pills">
+              {PAYMENT_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  className={`pay-pill ${option.id === "cis_card" ? "kaspi" : ""} ${method === option.id ? "on" : ""}`}
+                  aria-pressed={method === option.id}
+                  onClick={() => setMethod(option.id)}
+                >
+                  {option.id === "cis_card"
+                    ? "Kaspi.kz"
+                    : option.id === "rf_card"
+                      ? "Карта РФ"
+                      : option.id === "world_card"
+                        ? "Другая карта"
+                        : "Крипто"}
+                </button>
+              ))}
+            </div>
+            <p className="hint" style={{ marginTop: 12 }}>
+              {PAYMENT_OPTIONS.find((option) => option.id === method)?.hint}. Отмена и перенос
+              бесплатно, если до сессии больше 24 часов.
             </p>
             <button className="btn mt-auto" onClick={pay} disabled={paying}>
               {paying
                 ? "Ждём подтверждения банка…"
                 : user
-                  ? `Оплатить ${formatMoney(total)}`
+                  ? "Оплатить"
                   : "Войти и оплатить"}
             </button>
           </div>

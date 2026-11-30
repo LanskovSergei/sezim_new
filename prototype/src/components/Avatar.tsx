@@ -7,7 +7,7 @@ type Props = {
   size?: "small" | "normal";
 };
 
-const TONES = ["#2f5d50", "#c46b3a", "#5b6b9a", "#8a5a12", "#7a4e6b", "#3f6f8a"];
+const TONES = ["#f6e7a8", "#f3d6c4", "#d9e4f2", "#e7f0dc", "#f7e3ea", "#eee6d6"];
 
 function tone(name: string): string {
   let sum = 0;

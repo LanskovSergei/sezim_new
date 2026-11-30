@@ -301,6 +301,7 @@ function SessionsTab({
 
   return (
     <>
+      <p className="eyebrow">Личный кабинет</p>
       <h2>Мои сессии</h2>
       <p className="hint">
         {user.name ? `${user.name} · ${userLabel(user)}` : userLabel(user)}

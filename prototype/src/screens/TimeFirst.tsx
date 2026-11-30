@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { HOT_DISCOUNT, HOURS_BY_PART, PART_LABELS, isHot } from "../lib/availability";
+import { Brand } from "../components/Brand";
+import { isHot } from "../lib/availability";
 import { plural } from "../lib/labels";
 import { loadAvailability, poolDays } from "../lib/pool";
-import type { Psychologist, Slot, TimeOfDay } from "../types";
+import type { Psychologist, Slot } from "../types";
 
 type Props = {
   /** Подходящие по анкете психологи: считаем окна только у них. */
@@ -14,7 +15,11 @@ type Props = {
   onPick: (slot: Slot) => void;
 };
 
-const PARTS: TimeOfDay[] = ["morning", "afternoon", "evening"];
+const WEEKDAYS = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
+
+function monthKey(date: Date): number {
+  return date.getFullYear() * 12 + date.getMonth();
+}
 
 function psyCount(n: number): string {
   return `${n} ${plural(n, ["психолог", "психолога", "психологов"])}`;
@@ -57,119 +62,137 @@ export function TimeFirst({ list, initial = null, backLabel, onBack, onPick }: P
 
   const day = days?.[dayIndex];
   const picked = day?.hours.find((h) => h.hour === hour);
+  const visibleMonth = day?.date ?? days?.[0]?.date;
+  const cells = useMemo(() => {
+    if (!days || !visibleMonth) return [];
+    const year = visibleMonth.getFullYear();
+    const month = visibleMonth.getMonth();
+    const offset = (new Date(year, month, 1).getDay() + 6) % 7;
+    const count = new Date(year, month + 1, 0).getDate();
+    const lead = Array.from({ length: offset }, (_, i) => {
+      const date = new Date(year, month, 1 - offset + i);
+      return { date, index: -1, outside: true };
+    });
+    const current = Array.from({ length: count }, (_, i) => {
+      const date = new Date(year, month, i + 1);
+      const index = days.findIndex((d) => d.date.toDateString() === date.toDateString());
+      return { date, index, outside: false };
+    });
+    return [...lead, ...current];
+  }, [days, visibleMonth]);
+
+  function goMonth(delta: number) {
+    if (!days || !visibleMonth) return;
+    const target = monthKey(visibleMonth) + delta;
+    const next = days.findIndex((d) => monthKey(d.date) === target && d.hours.length > 0);
+    if (next >= 0) {
+      setDayIndex(next);
+      setHour(null);
+    }
+  }
 
   return (
     <div className="screen" style={{ overflowY: "auto" }}>
+      <Brand />
       {onBack && (
         <button className="back" onClick={onBack}>
           ← {backLabel ?? "Назад"}
         </button>
       )}
-      <h2>Когда вам удобно?</h2>
-      <p className="hint">
-        Выберите время — покажем психологов из вашей подборки, которые свободны именно тогда.
-      </p>
+      <h2>Запись к психологу</h2>
 
       {!days && <p className="hint">Собираем расписание психологов…</p>}
 
-      {hot.length > 0 && (
+      {days && visibleMonth && (
         <>
-          <div className="queue-title hot-title" style={{ marginTop: 4 }}>
-            Горящие окна · −{HOT_DISCOUNT * 100}%
+          <div className="cal-head">
+            <button
+              className="cal-nav"
+              aria-label="Предыдущий месяц"
+              disabled={!days.some((d) => monthKey(d.date) < monthKey(visibleMonth) && d.hours.length > 0)}
+              onClick={() => goMonth(-1)}
+            >
+              ‹
+            </button>
+            <strong>
+              {`${visibleMonth.toLocaleDateString("ru-RU", { month: "long" })} ${visibleMonth.getFullYear()}`.replace(
+                /^./,
+                (letter) => letter.toUpperCase(),
+              )}
+            </strong>
+            <button
+              className="cal-nav"
+              aria-label="Следующий месяц"
+              disabled={!days.some((d) => monthKey(d.date) > monthKey(visibleMonth) && d.hours.length > 0)}
+              onClick={() => goMonth(1)}
+            >
+              ›
+            </button>
           </div>
-          <div className="time-strip">
-            {hot.map((h) => (
-              <button
-                key={h.slot.startsAt}
-                className={`time-chip hot ${picked?.slot.startsAt === h.slot.startsAt ? "on" : ""}`}
-                onClick={() => {
-                  const i = days!.findIndex((d) => d.hours.includes(h));
-                  setDayIndex(i);
-                  setHour(h.hour);
-                }}
-              >
-                <strong>{h.slot.label}</strong>
-                <span>{psyCount(h.ids.length)}</span>
-              </button>
+          <div className="cal-week">
+            {WEEKDAYS.map((name) => (
+              <span key={name}>{name}</span>
             ))}
           </div>
-        </>
-      )}
-
-      {days && (
-        <>
-          <div className="queue-title">Дата</div>
-          <div className="day-strip" role="listbox" aria-label="Дата">
-            {days.map((d, i) => (
-              <button
-                key={d.date.toISOString()}
-                className={`day ${i === dayIndex ? "on" : ""}`}
-                disabled={d.hours.length === 0}
-                aria-selected={i === dayIndex}
-                onClick={() => {
-                  setDayIndex(i);
-                  setHour(null);
-                }}
-              >
-                <span className="day-week">
-                  {d.date.toLocaleDateString("ru-RU", { weekday: "short" })}
-                </span>
-                <span className="day-num">{d.date.getDate()}</span>
-                <span className="day-free">{d.hours.length ? `${d.hours.length} ок.` : "—"}</span>
-              </button>
-            ))}
+          <div className="cal-grid" role="listbox" aria-label="Дата">
+            {cells.map((cell) => {
+              const open = cell.index >= 0 && days[cell.index].hours.length > 0;
+              return (
+                <button
+                  key={cell.date.toISOString()}
+                  className={`cal-cell ${open ? "open" : ""} ${cell.index === dayIndex ? "on" : ""}`}
+                  disabled={!open}
+                  aria-selected={cell.index === dayIndex}
+                  onClick={() => {
+                    setDayIndex(cell.index);
+                    setHour(null);
+                  }}
+                >
+                  <span>{cell.date.getDate()}</span>
+                </button>
+              );
+            })}
           </div>
         </>
       )}
 
       {day && (
         <>
-          <div className="queue-title">
-            Время ·{" "}
-            {day.date.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}
-          </div>
+          <h3 style={{ marginTop: 22 }}>Пожалуйста, выберите время</h3>
+          <p className="hint">Время Астаны · UTC+5</p>
           {day.hours.length === 0 && <p>В этот день свободных окон нет.</p>}
-          {PARTS.map((part) => {
-            const hours = day.hours.filter((h) => HOURS_BY_PART[part].includes(h.hour));
-            if (hours.length === 0) return null;
-            return (
-              <div key={part} className="hours-group">
-                <div className="hint">{PART_LABELS[part]}</div>
-                <div className="hours">
-                  {hours.map((h) => {
-                    const hotHour = isHot(h.slot.startsAt);
-                    return (
-                      <button
-                        key={h.hour}
-                        className={`hour ${hour === h.hour ? "on" : ""} ${hotHour ? "hot" : ""}`}
-                        aria-label={`${h.hour}:00, свободно ${psyCount(h.ids.length)}`}
-                        onClick={() => setHour(h.hour)}
-                      >
-                        {String(h.hour).padStart(2, "0")}:00
-                        <span className="count">
-                          {hotHour && <small>−{HOT_DISCOUNT * 100}% · </small>}
-                          {h.ids.length} псих.
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+          <div className="hours">
+            {day.hours.map((h) => {
+              const hotHour = isHot(h.slot.startsAt);
+              return (
+                <button
+                  key={h.hour}
+                  className={`hour ${hour === h.hour ? "on" : ""} ${hotHour ? "hot" : ""}`}
+                  aria-label={`${h.hour}:00${hotHour ? ", горящее окно" : ""}, свободно ${psyCount(h.ids.length)}`}
+                  onClick={() => setHour(h.hour)}
+                >
+                  {String(h.hour).padStart(2, "0")}:00
+                  {hotHour && (
+                    <span className="bolt" aria-hidden="true">
+                      ⚡
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </>
       )}
 
-      <div className="pick-summary mt-auto">
-        <span className="hint">
-          {picked
-            ? `${picked.slot.label} · ${picked.ids.length === 1 ? "свободен" : "свободны"} ${psyCount(picked.ids.length)}`
-            : "Выберите дату и время"}
-        </span>
-        <button className="btn" disabled={!picked} onClick={() => picked && onPick(picked.slot)}>
-          Показать психологов
-        </button>
-      </div>
+      {hot.length > 0 && (
+        <div className="session-note">
+          <strong>⚡ Горящая сессия</strong>
+          <span className="hint">Молнией отмечено время со скидкой.</span>
+        </div>
+      )}
+      <button className="btn" disabled={!picked} onClick={() => picked && onPick(picked.slot)}>
+        Выбрать психолога
+      </button>
     </div>
   );
 }
