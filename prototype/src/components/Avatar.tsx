@@ -29,7 +29,7 @@ export function Avatar({ name, src, size = "normal" }: Props) {
     .slice(0, 2)
     .toUpperCase();
   return (
-    <span className={`${cls} initials`} style={{ background: tone(name), color: "#fffcf7" }} aria-hidden="true">
+    <span className={`${cls} initials`} style={{ background: tone(name), color: "var(--ink)" }} aria-hidden="true">
       {initials}
     </span>
   );
