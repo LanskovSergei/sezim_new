@@ -11,19 +11,16 @@ import type {
   User,
 } from "../types";
 
-export type ExternalProvider = Exclude<AuthProvider, "phone">;
+export type ExternalProvider = Exclude<AuthProvider, "phone" | "email" | "sso">;
+
+/** Провайдеры с кнопкой входа; их знаки рисует components/ProviderMark. */
+export type LoginProvider = Extract<ExternalProvider, "google" | "apple" | "telegram">;
 
 /** Оставили самые частые способы входа; остальные — после пилота, по статистике. */
-export const PROVIDERS: {
-  id: ExternalProvider;
-  label: string;
-  mark: string;
-  color: string;
-  darkMark?: boolean;
-}[] = [
-  { id: "google", label: "Google", mark: "G", color: "#4285f4" },
-  { id: "apple", label: "Apple", mark: "A", color: "#111111" },
-  { id: "telegram", label: "Telegram", mark: "T", color: "#229ed9" },
+export const PROVIDERS: { id: LoginProvider; label: string }[] = [
+  { id: "google", label: "Google" },
+  { id: "apple", label: "Apple" },
+  { id: "telegram", label: "Telegram" },
 ];
 
 export const OTP_CHANNELS: Record<OtpChannel, string> = {
@@ -76,13 +73,16 @@ export const BUDGET_OPTIONS: [Budget, string][] = [
   [4000, "до 4 000 ₽"],
 ];
 
-function optionLabel<T>(options: [T, string][], value: T): string {
+function optionLabel<T>(options: [T, string][], value: T | null): string {
+  if (value == null) return "не выбрано";
   return options.find(([id]) => id === value)?.[1] ?? String(value);
 }
 
 export function userLabel(user: User): string {
   if (user.ownerPsychologistId) return "Клиентский аккаунт психолога";
   if (user.provider === "phone") return `+7 ${user.identity}`;
+  if (user.provider === "email") return user.identity;
+  if (user.provider === "sso") return `Рабочая почта · ${user.identity}`;
   const provider = PROVIDERS.find((p) => p.id === user.provider);
   return `${provider?.label ?? user.provider} · демо-аккаунт`;
 }

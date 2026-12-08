@@ -1,0 +1,147 @@
+/* Страница психолога. Шрифт и базовые классы (screen, dock, card, badge, btn) — из index.css. */
+
+/* Полоса прокрутки — у края экрана, как на соседних экранах: 22px — боковой отступ .screen.
+   Вертикальная прокрутка остаётся браузеру, горизонтальный свайп «назад» — приложению. */
+.psy-page .screen-scroll {
+  margin: 0 -22px;
+  padding: 0 22px;
+  touch-action: pan-y;
+}
+
+.psy-page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.psy-page-head .avatar {
+  flex: none;
+  width: 88px;
+  height: 88px;
+  border-radius: 20px;
+}
+
+.psy-page-head .avatar.initials {
+  font-size: 24px;
+}
+
+.psy-page-head .grow {
+  min-width: 0;
+}
+
+.psy-page-head h2 {
+  margin-bottom: 4px;
+  font-size: 22px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.psy-page-rating {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #9a6b12;
+}
+
+.psy-page-price {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+.psy-page-sum {
+  flex: none;
+  text-align: right;
+}
+
+.psy-page-sum s {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.psy-page-sum strong {
+  font-size: 18px;
+}
+
+.psy-page h3.queue-title {
+  margin: 22px 0 8px;
+  font-weight: 400;
+}
+
+.psy-page-text {
+  margin: 0;
+  color: var(--ink);
+}
+
+.psy-page-empty,
+.psy-page-legend {
+  margin: 0;
+}
+
+.psy-page-legend {
+  margin-top: 6px;
+}
+
+.psy-page .facts {
+  margin: 0;
+}
+
+.psy-page .facts dt {
+  width: 84px;
+}
+
+.psy-page-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.psy-page-list li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.psy-page-summary {
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.psy-page-review {
+  margin: 0 0 8px;
+  padding: 12px;
+  background: #f8f5ef;
+  border-radius: 12px;
+}
+
+.psy-page-review:last-child {
+  margin-bottom: 4px;
+}
+
+.psy-page-review-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+
+.psy-page-stars {
+  flex: none;
+  color: #b07d1a;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.psy-page-review p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}

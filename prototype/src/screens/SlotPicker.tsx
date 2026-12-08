@@ -3,15 +3,16 @@ import { api } from "../api/client";
 import {
   HOURS_BY_PART,
   PART_LABELS,
-  HOT_DISCOUNT,
   bookingDays,
   freeHours,
   isHot,
+  isPromo,
   slotAt,
   slotPrice,
 } from "../lib/availability";
 import { formatMoney } from "../lib/labels";
 import { Avatar } from "../components/Avatar";
+import { DiscountInfo } from "../components/DiscountInfo";
 import type { Psychologist, Slot, TimeOfDay } from "../types";
 
 type Props = {
@@ -134,11 +135,6 @@ export function SlotPicker({
                 })}
               </div>
               {day.hours.length === 0 && <p>В этот день свободных окон нет.</p>}
-              {showPrice && day.hours.some((h) => isHot(slotAt(day.date, h).startsAt)) && (
-                <div className="hot-note">
-                  Горящие окна: до сессии меньше 48 часов, скидка {HOT_DISCOUNT * 100}%
-                </div>
-              )}
               {PARTS.map((part) => {
                 const hours = day.hours.filter((h) => HOURS_BY_PART[part].includes(h));
                 if (hours.length === 0) return null;
@@ -147,15 +143,21 @@ export function SlotPicker({
                     <div className="hint">{PART_LABELS[part]}</div>
                     <div className="hours">
                       {hours.map((h) => {
-                        const hot = showPrice && isHot(slotAt(day.date, h).startsAt);
+                        const at = slotAt(day.date, h).startsAt;
+                        const hot = showPrice && isHot(at);
+                        const promo = showPrice && isPromo(at);
                         return (
                           <button
                             key={h}
-                            className={`hour ${hour === h ? "on" : ""} ${hot ? "hot" : ""}`}
+                            className={`hour ${hour === h ? "on" : ""} ${hot ? "hot" : ""} ${promo && !hot ? "promo" : ""}`}
                             onClick={() => setHour(h)}
                           >
                             {String(h).padStart(2, "0")}:00
-                            {hot && <small>−{HOT_DISCOUNT * 100}%</small>}
+                            {hot && (
+                              <span className="bolt" aria-hidden="true">
+                                ⚡
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -169,6 +171,12 @@ export function SlotPicker({
       )}
 
       {error && <p className="error">{error}</p>}
+      {showPrice && (
+        <DiscountInfo
+          startsAt={slot?.startsAt ?? null}
+          hasHotSlots={Boolean(day?.hours.some((h) => isHot(slotAt(day.date, h).startsAt)))}
+        />
+      )}
       <div className="pick-summary mt-auto">
         <span className="hint">
           {slot ? slot.label : "Выберите дату и время"}
@@ -181,7 +189,7 @@ export function SlotPicker({
             </>
           )}
         </span>
-        <button className="btn" disabled={!slot} onClick={() => slot && onPick(slot)}>
+        <button className="btn cal-cta" disabled={!slot} onClick={() => slot && onPick(slot)}>
           {actionLabel}
         </button>
       </div>

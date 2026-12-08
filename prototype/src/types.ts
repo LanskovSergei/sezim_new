@@ -20,9 +20,10 @@ export type Quiz = {
   topics: string[];
   /** Своими словами — из текста распознаём темы. */
   story: string;
-  gender: Gender;
-  age: AgeBand;
-  budget: Budget;
+  /** null — человек ещё не ответил, «далее» на шаге недоступна. */
+  gender: Gender | null;
+  age: AgeBand | null;
+  budget: Budget | null;
 };
 
 export type Review = {
@@ -59,6 +60,8 @@ export type MatchResult = Psychologist & {
 
 export type AuthProvider =
   | "phone"
+  | "email"
+  | "sso"
   | "google"
   | "apple"
   | "telegram"
@@ -82,6 +85,8 @@ export type User = {
   phone?: string;
   /** Клиентский субаккаунт психолога: id психолога-владельца. */
   ownerPsychologistId?: string;
+  /** Сам пользователь — психолог: после входа открываем его кабинет. */
+  psychologistId?: string;
 };
 
 export type ProfilePatch = Pick<User, "name" | "email">;

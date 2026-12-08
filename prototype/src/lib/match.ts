@@ -1,15 +1,16 @@
 import { UNSURE, psychologists } from "../data/psychologists";
 import type { AgeBand, Budget, MatchResult, Psychologist, Quiz } from "../types";
 
-export function ageFits(psy: Psychologist, band: AgeBand): boolean {
+export function ageFits(psy: Psychologist, band: AgeBand | null): boolean {
+  if (band == null || band === "any") return true;
   if (band === "under35") return psy.age < 35;
   if (band === "35to45") return psy.age >= 35 && psy.age <= 45;
   if (band === "over45") return psy.age > 45;
   return true;
 }
 
-export function budgetFits(psy: Psychologist, budget: Budget): boolean {
-  return budget === "any" || psy.price <= budget;
+export function budgetFits(psy: Psychologist, budget: Budget | null): boolean {
+  return budget == null || budget === "any" || psy.price <= budget;
 }
 
 /**
@@ -28,7 +29,8 @@ export function matchPsychologists(quiz: Quiz): MatchResult[] {
       const topicHit = topics.length === 0 || overlap > 0;
       const formatHit = psy.formats.includes(quiz.format);
       const personHit =
-        (quiz.gender === "any" || psy.gender === quiz.gender) && ageFits(psy, quiz.age);
+        (quiz.gender == null || quiz.gender === "any" || psy.gender === quiz.gender) &&
+        ageFits(psy, quiz.age);
       const priceHit = budgetFits(psy, quiz.budget);
 
       let queue: MatchResult["queue"] = 4;

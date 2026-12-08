@@ -1,0 +1,274 @@
+/* Карусель секций личного кабинета (вкладка «Сессии»). */
+
+.cab-sections-wrap {
+  margin-top: 12px;
+}
+
+.cab-sections {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 22px;
+  margin: 0 -22px;
+  padding: 6px 22px 4px;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cab-sections::-webkit-scrollbar {
+  display: none;
+}
+
+.cab-section {
+  flex: 0 0 86%;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  min-height: 340px;
+  max-height: min(58vh, 520px);
+  padding: 16px 16px 14px;
+  border-radius: 22px;
+  background: #f6f5ed;
+  box-shadow: 0 6px 20px rgba(28, 28, 28, 0.06);
+  border: none;
+  box-sizing: border-box;
+}
+
+.cab-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex: none;
+}
+
+.cab-section-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.cab-section-glyph {
+  display: inline-block;
+  width: 1.65em;
+  height: 1.65em;
+  margin-right: 8px;
+  border-radius: 9px;
+  background: #f2df7f;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-align: center;
+  line-height: 1.65em;
+  vertical-align: -0.15em;
+}
+
+.cab-section-link {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cab-section-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.cab-section-body > .card {
+  margin-bottom: 0;
+  background: white;
+  box-shadow: 0 1px 0 rgba(28, 28, 28, 0.04);
+}
+
+.cab-empty {
+  margin: auto 0;
+  padding: 18px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+  text-align: center;
+}
+
+.cab-empty p {
+  margin: 0;
+  color: var(--muted, #8a8a8a);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.cab-empty-lead {
+  color: var(--ink) !important;
+  font-weight: 600;
+  margin-bottom: 6px !important;
+}
+
+.cab-fav-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -4px;
+  padding: 2px 4px 6px;
+  touch-action: pan-x;
+}
+
+.cab-fav-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.cab-fav-card {
+  flex: none;
+  width: 142px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 1px 0 rgba(28, 28, 28, 0.04);
+}
+
+.cab-fav-card strong {
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.cab-mood-prompt {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.cab-mood-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted, #8a8a8a);
+}
+
+.cab-mood-scale {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.cab-mood-scale button {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 14px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  box-shadow: 0 1px 0 rgba(28, 28, 28, 0.04);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cab-mood-scale button.on {
+  background: #f2df7f;
+  box-shadow: inset 0 0 0 1.5px rgba(28, 28, 28, 0.08);
+}
+
+.cab-mood-num {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.cab-mood-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted, #8a8a8a);
+}
+
+.cab-mood-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 64px;
+  margin-top: 14px;
+  padding-top: 4px;
+  border-bottom: 1px solid rgba(28, 28, 28, 0.08);
+}
+
+.cab-mood-chart span {
+  flex: 1 1 0;
+  max-width: 28px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.cab-mood-chart i {
+  width: 100%;
+  min-height: 4px;
+  border-radius: 4px 4px 0 0;
+  background: #b9d2c7;
+}
+
+.cab-mood-chart i.now {
+  background: #f2df7f;
+}
+
+.cab-dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  min-height: 14px;
+}
+
+.cab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  border: 0;
+  padding: 0;
+  background: #d8d6cc;
+  cursor: pointer;
+  transition: width 0.18s ease, background 0.18s ease;
+}
+
+.cab-dot.on {
+  width: 18px;
+  background: #f2df7f;
+}
+
+.cab-dots-count {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--muted, #8a8a8a);
+  letter-spacing: 0.02em;
+}

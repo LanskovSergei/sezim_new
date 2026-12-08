@@ -9,6 +9,7 @@ import {
   GENDER_OPTIONS,
   LANGUAGE_LABELS,
   formatMoney,
+  plural,
   years,
 } from "../lib/labels";
 import { ageFits, budgetFits } from "../lib/match";
@@ -134,7 +135,8 @@ export function Catalog({
       </button>
       <h2>Все специалисты</h2>
       <p className="hint">
-        {psychologists.length} психологов · документы и дипломы проверены
+        {psychologists.length} {plural(psychologists.length, ["психолог", "психолога", "психологов"])} ·
+        документы и дипломы проверены
       </p>
 
       <div className="chips scroll-x">

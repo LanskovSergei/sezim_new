@@ -108,6 +108,15 @@ export const store = {
     write({ ...db, users: db.users.map((u) => (u.id === userId ? next : u)) });
     return next;
   },
+  /** Признак психолога: единый вход сам открывает кабинет специалиста. */
+  setPsychologist(userId: string, psychologistId: string, name: string): User {
+    const db = read();
+    const current = db.users.find((u) => u.id === userId);
+    if (!current) throw new Error("Пользователь не найден");
+    const next: User = { ...current, psychologistId, name: current.name || name };
+    write({ ...db, users: db.users.map((u) => (u.id === userId ? next : u)) });
+    return next;
+  },
   /** Номер, подтверждённый один раз после входа через Google/Apple/Telegram. */
   setUserPhone(userId: string, phone: string): User {
     const db = read();

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Font compare</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bitter:wght@800&family=Brygada+1918:wght@700&family=Manrope:wght@700&family=Merriweather:wght@900&family=Source+Serif+4:opsz,wght@8..60,900&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #fff;
+        color: #2b3034;
+      }
+      .ref {
+        margin-bottom: 28px;
+        padding-bottom: 20px;
+        border-bottom: 1px solid #eee;
+      }
+      .ref img {
+        max-width: 360px;
+        width: 100%;
+        display: block;
+      }
+      .sample {
+        margin: 18px 0 28px;
+      }
+      .sample h2 {
+        margin: 0 0 6px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #888;
+        font-family: Manrope, sans-serif;
+      }
+      .glyph {
+        font-size: 42px;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        margin: 0 0 8px;
+      }
+      .probe {
+        font-size: 48px;
+        letter-spacing: 0.04em;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="ref">
+      <h2 style="font-family: Manrope, sans-serif; font-size: 13px; color: #888">Референс (вложение 2)</h2>
+      <img id="ref" alt="reference" />
+    </div>
+    <div class="sample" style="font-family: Manrope, sans-serif">
+      <h2>Manrope 700 (сейчас)</h2>
+      <p class="glyph">Найдите своего<br />психолога</p>
+      <p class="probe">й д х л г с</p>
+    </div>
+    <div class="sample" style="font-family: 'Source Serif 4', serif; font-weight: 900">
+      <h2>Source Serif 4 900</h2>
+      <p class="glyph">Найдите своего<br />психолога</p>
+      <p class="probe">й д х л г с</p>
+    </div>
+    <div class="sample" style="font-family: Merriweather, serif; font-weight: 900">
+      <h2>Merriweather 900</h2>
+      <p class="glyph">Найдите своего<br />психолога</p>
+      <p class="probe">й д х л г с</p>
+    </div>
+    <div class="sample" style="font-family: Bitter, serif; font-weight: 800">
+      <h2>Bitter 800</h2>
+      <p class="glyph">Найдите своего<br />психолога</p>
+      <p class="probe">й д х л г с</p>
+    </div>
+    <div class="sample" style="font-family: 'Brygada 1918', serif; font-weight: 700">
+      <h2>Brygada 1918 700</h2>
+      <p class="glyph">Найдите своего<br />психолога</p>
+      <p class="probe">й д х л г с</p>
+    </div>
+    <script>
+      document.getElementById("ref").src = "/heading-ref.png";
+      document.fonts.ready.then(() => {
+        const names = [...new Set([...document.fonts].map((f) => f.family))];
+        document.title = "Font compare ready · " + names.join(", ");
+      });
+    </script>
+  </body>
+</html>

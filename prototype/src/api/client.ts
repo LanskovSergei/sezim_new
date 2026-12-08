@@ -39,6 +39,10 @@ export function hoursUntil(booking: Booking, now = new Date()): number {
 
 /** Демо-аккаунт психолога: в прототипе в кабинет психолога входит Анна. */
 export const DEMO_PSYCHOLOGIST_ID = "anna";
+/** Почта, с которой единый вход открывает кабинет Анны. Пароль в прототипе любой. */
+export const DEMO_PSYCHOLOGIST_EMAIL = "anna@sezim.co";
+/** Рабочая почта, для которой показываем экран деактивированного аккаунта. */
+export const DEMO_DEACTIVATED_EMAIL = "fired@bitubi.co";
 
 function newMessage(
   userId: string,
@@ -93,8 +97,32 @@ export const api = {
   },
 
   /** Заглушка OAuth: вместо редиректа к провайдеру сразу возвращает демо-аккаунт. */
-  async loginWithProvider(provider: Exclude<AuthProvider, "phone">): Promise<User> {
+  async loginWithProvider(provider: Exclude<AuthProvider, "phone" | "email" | "sso">): Promise<User> {
     return store.upsertUser(provider, "demo");
+  },
+
+  /** Почта и пароль. Пароль в прототипе не проверяем — лишь чтобы поле было непустым. */
+  async loginWithEmail(email: string, password: string): Promise<User> {
+    const clean = email.trim().toLowerCase();
+    if (!clean.includes("@") || password.trim().length === 0) {
+      throw new Error("Введите почту и пароль");
+    }
+    const user = store.upsertUser("email", clean);
+    if (clean === DEMO_PSYCHOLOGIST_EMAIL) {
+      return store.setPsychologist(user.id, DEMO_PSYCHOLOGIST_ID, "Анна Смирнова");
+    }
+    return user;
+  },
+
+  /**
+   * Рабочая почта. Уволенный адрес не входит сразу: сначала экран,
+   * что аккаунт деактивирован, и вход другим способом сшивает историю.
+   */
+  async loginWithSso(email: string): Promise<{ status: "ok"; user: User } | { status: "deactivated" }> {
+    const clean = email.trim().toLowerCase();
+    if (!clean.includes("@")) throw new Error("Введите рабочую почту");
+    if (clean === DEMO_DEACTIVATED_EMAIL) return { status: "deactivated" };
+    return { status: "ok", user: store.upsertUser("sso", clean) };
   },
 
   async logout(): Promise<void> {

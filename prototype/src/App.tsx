@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Cabinet } from "./Cabinet";
 import { PsychologistCabinet } from "./PsychologistCabinet";
 import { Catalog } from "./screens/Catalog";
@@ -10,8 +10,9 @@ import { Brand } from "./components/Brand";
 import logo from "./assets/sezim-logo.png";
 import chair from "./assets/home-chair.png";
 import { PsyCard } from "./components/PsyCard";
+import { ProviderMark } from "./components/ProviderMark";
 import { TOPIC_GROUPS, UNSURE, psychologists } from "./data/psychologists";
-import { api } from "./api/client";
+import { DEMO_DEACTIVATED_EMAIL, DEMO_PSYCHOLOGIST_EMAIL, api } from "./api/client";
 import {
   AGE_OPTIONS,
   BUDGET_OPTIONS,
@@ -20,13 +21,15 @@ import {
   PAYMENT_OPTIONS,
   PROVIDERS,
   formatMoney,
-  formatTime,
+  plural,
 } from "./lib/labels";
 import type { ExternalProvider } from "./lib/labels";
-import { HOT_DISCOUNT, SCHEDULE_HOURS, isHot, slotAt, slotPrice } from "./lib/availability";
-import { interpretTopics } from "./lib/interpret";
+import { discountReason, slotPrice } from "./lib/availability";
+import { matchPsychologists } from "./lib/match";
+import { OFFER_TARGET, offerFor } from "./lib/offer";
 import { nearestSlot } from "./lib/slot";
 import { freeAt, loadAvailability } from "./lib/pool";
+import { PsychologistPage } from "./screens/PsychologistPage";
 import { TimeFirst } from "./screens/TimeFirst";
 import type {
   Booking,
@@ -49,6 +52,7 @@ type Step =
   | "otp"
   | "time"
   | "matches"
+  | "profile"
   | "catalog"
   | "slot"
   | "checkout"
@@ -57,8 +61,18 @@ type Step =
   | "cabinet"
   | "reschedule"
   | "video"
-  | "therapistLogin"
   | "therapist";
+
+/** Страница психолога, открытая с карточки подборки. */
+type ProfileView = {
+  psy: Psychologist;
+  /** Цена с карточки: на странице показываем её же, не пересчитываем. */
+  priceNow: number;
+  /** Пояснение с карточки: «Может подойти: …». */
+  reason?: string;
+  /** Окно подборки, из которой открыли страницу: по нему возвращаем карусель к этой карточке. */
+  startsAt: string;
+};
 
 /** Кто и с кем входит в видеокомнату. */
 type Room = {
@@ -69,22 +83,98 @@ type Room = {
 
 const FIRST_SESSION_DISCOUNT = 500;
 const MAX_TOPICS = 5;
+/** 1 балл = 1 ₽. Оплата в рублях, баланс сессий — в баллах. */
+const POINT_RUB = 1;
+const TOPUP_DEFAULT = 3000;
+const TOPUP_MAX = 15000;
 
-const QUEUE_TITLES: Record<number, string> = {
-  1: "Лучшее совпадение",
-  2: "Чуть дороже комфортной цены",
-  3: "Специалисты по вашей теме",
-  4: "Тоже могут помочь",
-};
+function bonusPoints(rubles: number): number {
+  if (rubles >= 10000) return Math.round(rubles * 0.15);
+  if (rubles >= 5000) return Math.round(rubles * 0.1);
+  return 0;
+}
 
 const emptyQuiz: Quiz = {
   format: "individual",
   topics: [],
   story: "",
-  gender: "any",
-  age: "any",
-  budget: "any",
+  gender: null,
+  age: null,
+  budget: null,
 };
+
+type Place = "kz" | "uz" | "kg" | "rf" | "tr";
+
+/** Страна присутствия без выбора на экране. Русский — язык приложения, не страна. */
+function detectPlace(): Place {
+  const lang = (typeof navigator !== "undefined" ? navigator.language : "").toLowerCase();
+  if (lang.startsWith("kk") || lang.includes("-kz")) return "kz";
+  if (lang.startsWith("uz")) return "uz";
+  if (lang.startsWith("ky")) return "kg";
+  if (lang.startsWith("tr")) return "tr";
+  return "kz";
+}
+
+const detectedPlace = detectPlace();
+
+function localMethod(where: Place): PaymentMethod {
+  if (where === "rf") return "rf_card";
+  if (where === "tr") return "world_card";
+  return "cis_card";
+}
+
+function localLabel(where: Place): string {
+  if (where === "uz") return "Uzcard";
+  if (where === "kg") return "Элкарт";
+  if (where === "rf") return "Карта РФ";
+  if (where === "tr") return "Международная карта";
+  return "Kaspi";
+}
+
+function quietMethods(where: Place): { id: PaymentMethod; label: string }[] {
+  const local = localMethod(where);
+  return (
+    [
+      { id: "rf_card" as const, label: "Картой РФ" },
+      { id: "world_card" as const, label: "Международной картой" },
+      { id: "crypto" as const, label: "Криптовалютой" },
+    ] satisfies { id: PaymentMethod; label: string }[]
+  ).filter((item) => item.id !== local);
+}
+
+function payLabel(id: PaymentMethod, where: Place): string {
+  if (id === "cis_card") return where === "uz" ? "Uzcard" : where === "kg" ? "Элкарт" : "Kaspi";
+  if (id === "rf_card") return "Карта РФ";
+  if (id === "world_card") return "Другая карта";
+  return "Крипто";
+}
+
+function digitsOnly(value: string) {
+  return value.replace(/\D/g, "");
+}
+
+function formatCardNumber(value: string) {
+  return digitsOnly(value)
+    .slice(0, 16)
+    .replace(/(\d{4})(?=\d)/g, "$1 ")
+    .trim();
+}
+
+function formatExpiry(value: string) {
+  const raw = digitsOnly(value).slice(0, 4);
+  if (raw.length <= 2) return raw;
+  return `${raw.slice(0, 2)}/${raw.slice(2)}`;
+}
+
+/** Демо-проверка карты: 16 цифр, MM/YY, CVC и имя. */
+function cardFieldsReady(number: string, expiry: string, cvc: string, name: string) {
+  return (
+    digitsOnly(number).length === 16 &&
+    digitsOnly(expiry).length === 4 &&
+    digitsOnly(cvc).length >= 3 &&
+    name.trim().length >= 2
+  );
+}
 
 export default function App() {
   const [step, setStep] = useState<Step>("landing");
@@ -99,13 +189,41 @@ export default function App() {
   const [attachSent, setAttachSent] = useState(false);
   const [error, setError] = useState("");
   const [matches, setMatches] = useState<MatchResult[]>([]);
-  /** Темы, распознанные из текста «своими словами», ждут подтверждения. */
-  const [guess, setGuess] = useState<string[] | null>(null);
-  /** Текст уже разобран и темы отмечены — кнопку «Подобрать темы» прячем. */
-  const [storyChecked, setStoryChecked] = useState(false);
   const [selected, setSelected] = useState<Psychologist | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
-  const [method, setMethod] = useState<PaymentMethod>("rf_card");
+  const [method, setMethod] = useState<PaymentMethod>(localMethod(detectedPlace));
+  const place = detectedPlace;
+  const [topup, setTopup] = useState(TOPUP_DEFAULT);
+  const [authMode, setAuthMode] = useState<"phone" | "email" | "sso">("phone");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [workEmail, setWorkEmail] = useState("");
+  /** После деактивации рабочей почты следующий успешный вход забирает историю. */
+  const [mergeWork, setMergeWork] = useState(false);
+  const [workLocked, setWorkLocked] = useState(false);
+  const [payStage, setPayStage] = useState<"form" | "details" | "qr" | "bank" | "crypto">("form");
+  const [cardNumber, setCardNumber] = useState("");
+  const [cardExpiry, setCardExpiry] = useState("");
+  const [cardCvc, setCardCvc] = useState("");
+  const [cardName, setCardName] = useState("");
+  const [cryptoNet, setCryptoNet] = useState<"USDT_TRC20" | "USDT_ERC20">("USDT_TRC20");
+  const [cryptoTx, setCryptoTx] = useState("");
+  const [cryptoFrom, setCryptoFrom] = useState("");
+  const swipe = useRef<{
+    x: number;
+    y: number;
+    fromControl: boolean;
+    /** quiz2/quiz3: свайп листает шаг, даже если жест начался на чипе. */
+    quizSwipe: boolean;
+    captured: boolean;
+    target: HTMLElement | null;
+    scroller: HTMLElement | null;
+    scrollLeft: number;
+    axis: "x" | "y" | null;
+    rowLocked: boolean;
+  } | null>(null);
+  /** Click сразу после свайпа или повторный click() не должен переключать чип. */
+  const eatClick = useRef(false);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [paidBooking, setPaidBooking] = useState<Booking | null>(null);
   /** Последняя завершённая анкета; незаконченные правки в неё не попадают. */
@@ -118,11 +236,13 @@ export default function App() {
   const [wanted, setWanted] = useState<Slot | null>(null);
   /** Кто из подборки свободен в выбранное окно; null — ещё считаем. */
   const [freeIds, setFreeIds] = useState<Set<string> | null>(null);
-  /** Другие окна в тот же день — чтобы перевыбрать время прямо в списке психологов. */
-  const [dayHours, setDayHours] = useState<{ slot: Slot; count: number }[]>([]);
   const [showBusy, setShowBusy] = useState(false);
+  /** Раскрыт ли список свободных, которые не поместились в карусель. */
+  const [showMore, setShowMore] = useState(false);
   /** Куда ведёт «Назад» с оплаты: к подборке на это время или к календарю психолога. */
   const [checkoutBack, setCheckoutBack] = useState<"slot" | "matches">("slot");
+  /** Чью страницу открыли из подборки; после возврата карусель встаёт на эту карточку. */
+  const [profile, setProfile] = useState<ProfileView | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [slotError, setSlotError] = useState("");
   const [rescheduling, setRescheduling] = useState<Booking | null>(null);
@@ -139,11 +259,23 @@ export default function App() {
     api.favorites().then(setFavorites);
   }, []);
 
-  /** Подходящие по анкете: по ним строим общий календарь и список на выбранное время. */
+  /**
+   * Подходящие по анкете: по ним строим общий календарь и список на выбранное время.
+   * Сначала точные совпадения; если их меньше цели карусели — дополняем частичными
+   * (очереди 2–3), не подменяя их «фальшивыми» точными.
+   */
   const suitable = useMemo(() => {
-    const best = matches.filter((m) => m.queue < 4);
-    return best.length > 0 ? best : matches;
+    const ranked = matches.filter((m) => m.queue < 4);
+    const exact = ranked.filter((m) => m.queue === 1);
+    if (exact.length >= OFFER_TARGET) return exact;
+    if (ranked.length > 0) return ranked;
+    return matches;
   }, [matches]);
+
+  const fitNow = useMemo(
+    () => matchPsychologists(quiz).filter((psy) => psy.queue === 1).length,
+    [quiz],
+  );
 
   useEffect(() => {
     if (step !== "matches") return;
@@ -161,15 +293,6 @@ export default function App() {
       setFreeIds(
         wanted ? new Set(matches.filter((psy) => freeAt(psy, avail, wanted)).map((p) => p.id)) : null,
       );
-      if (wanted) {
-        const day = new Date(wanted.startsAt);
-        setDayHours(
-          SCHEDULE_HOURS.map((hour) => {
-            const slot = slotAt(day, hour);
-            return { slot, count: suitable.filter((psy) => freeAt(psy, avail, slot)).length };
-          }).filter((h) => h.count > 0),
-        );
-      }
     });
     return () => {
       active = false;
@@ -190,12 +313,23 @@ export default function App() {
     return [...map.entries()];
   }, [suitable, freeIds]);
   const busy = freeIds ? suitable.filter((m) => !freeIds.has(m.id)) : [];
+  /**
+   * Карусель на выбранное время: в центре лучшее совпадение, рядом остальные
+   * точные, по краям те, кто подходит не целиком. more — точные сверх карусели.
+   */
+  const { shown: rail, more: moreFree } = useMemo(
+    () => (freeIds ? offerFor(matches, freeIds) : { shown: [], more: [] }),
+    [matches, freeIds],
+  );
+  const offered = rail.length + moreFree.length;
+  const offeredExact = moreFree.length + rail.filter((item) => item.queue === 1).length;
 
   async function toggleFavorite(id: string) {
     setFavorites(await api.toggleFavorite(id));
   }
 
   async function finishQuiz() {
+    if (quiz.topics.length === 0 || quiz.gender == null || quiz.age == null || quiz.budget == null) return;
     const list = await api.match(quiz);
     setMatches(list);
     setSavedQuiz(quiz);
@@ -219,8 +353,45 @@ export default function App() {
         setSavedQuiz(saved);
       }
     }
+    if (mergeWork) {
+      setMergeWork(false);
+      setWorkLocked(false);
+      setNotice("История рабочего аккаунта перенесена в этот вход.");
+    }
+    if (next.psychologistId && !(selected && slot)) {
+      const psy =
+        psychologists.find((item) => item.id === next.psychologistId) ??
+        (await api.loginAsPsychologist());
+      setTherapist(psy);
+      setStep("therapist");
+      return;
+    }
     if (selected && slot) setStep("checkout");
     else setStep(fromQuiz ? (wanted ? "matches" : "time") : "cabinet");
+  }
+
+  async function submitEmail() {
+    setError("");
+    try {
+      await enter(await api.loginWithEmail(email, password));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось войти");
+    }
+  }
+
+  async function submitSso() {
+    setError("");
+    try {
+      const result = await api.loginWithSso(workEmail);
+      if (result.status === "deactivated") {
+        setMergeWork(true);
+        setWorkLocked(true);
+        return;
+      }
+      await enter(result.user);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось войти");
+    }
   }
 
   function openCabinet() {
@@ -297,6 +468,23 @@ export default function App() {
   const price = selected && slot ? slotPrice(selected.price, slot.startsAt) : 0;
   const hotDiscount = selected && slot ? selected.price - price : 0;
   const total = Math.max(price - discount, 0);
+  const sessionPoints = Math.round(total / POINT_RUB);
+  const bonusPts = bonusPoints(topup);
+  const credited = Math.round(topup / POINT_RUB) + bonusPts;
+  const covered = topup >= total;
+  const cardReady = cardFieldsReady(cardNumber, cardExpiry, cardCvc, cardName);
+  const cryptoReady = Boolean(cryptoNet);
+
+  function backToPayForm() {
+    setCardNumber("");
+    setCardExpiry("");
+    setCardCvc("");
+    setCardName("");
+    setCryptoTx("");
+    setCryptoFrom("");
+    setCryptoNet("USDT_TRC20");
+    setPayStage("form");
+  }
 
   async function pay() {
     if (!selected || !slot) return;
@@ -316,7 +504,7 @@ export default function App() {
         psychologistName: selected.name,
         slotLabel: slot.label,
         startsAt: slot.startsAt,
-        amount: total,
+        amount: topup,
         method,
       });
     } catch (e) {
@@ -326,6 +514,7 @@ export default function App() {
     }
     setBookings(await api.bookings(user.id));
     setPaidBooking(booking);
+    backToPayForm();
     setStep("paid");
   }
 
@@ -414,8 +603,14 @@ export default function App() {
     setTherapist(null);
     setRoom(null);
     setRescheduling(null);
-    setGuess(null);
     setWanted(null);
+    setProfile(null);
+    setAuthMode("phone");
+    setEmail("");
+    setPassword("");
+    setWorkEmail("");
+    setMergeWork(false);
+    setWorkLocked(false);
     setStep("landing");
   }
 
@@ -465,9 +660,150 @@ export default function App() {
     </div>
   );
 
+  function goNext() {
+    if (step === "quiz2") {
+      if (quiz.topics.length === 0) return;
+      setStep("quiz3");
+    } else if (step === "quiz3") {
+      if (quiz.gender == null || quiz.age == null || quiz.budget == null) return;
+      void finishQuiz();
+    }
+  }
+
+  function goBack() {
+    setError("");
+    setPayStage("form");
+    if (step === "quiz1") {
+      if (fromCabinet) openCabinet();
+      else setStep("landing");
+    } else if (step === "quiz2") setStep("quiz1");
+    else if (step === "quiz3") setStep("quiz2");
+    else if (step === "auth") setStep(selected && slot ? "checkout" : fromQuiz ? "quiz3" : "landing");
+    else if (step === "otp") setStep("auth");
+    else if (step === "time") {
+      if (fromCabinet) openCabinet();
+      else setStep("quiz3");
+    } else if (step === "matches") setStep("time");
+    else if (step === "profile") setStep("matches");
+    else if (step === "checkout") setStep(checkoutBack);
+    else if (step === "slot") {
+      if (slotBack === "cabinet") openCabinet();
+      else setStep(slotBack);
+    } else if (step === "catalog") {
+      if (catalogBack === "cabinet") openCabinet();
+      else setStep(catalogBack);
+    } else if (step === "paid") openCabinet();
+  }
+
+  function swallowFollowingClick() {
+    eatClick.current = true;
+    window.setTimeout(() => {
+      eatClick.current = false;
+    }, 30);
+  }
+
   return (
     <div className="app-shell">
-      <div className={`phone ${["cabinet", "therapist", "video"].includes(step) ? "fit" : ""}`}>
+      <div
+        className={`phone ${["cabinet", "therapist", "video"].includes(step) ? "fit" : ""}`}
+        onClickCapture={(event) => {
+          if (!eatClick.current) return;
+          eatClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onPointerDown={(event) => {
+          const target = event.target as HTMLElement;
+          // Карусель секций ЛК: горизонтальный жест не должен уходить в goBack.
+          if (target.closest(".cab-sections, .cab-fav-strip")) return;
+          const control = target.closest("button, input, textarea, a, select, label");
+          const quizSwipe = step === "quiz2" || step === "quiz3";
+          const scroller = quizSwipe
+            ? (target.closest(".chips.nudge, .option-row") as HTMLElement | null)
+            : null;
+          const gesture = {
+            x: event.clientX,
+            y: event.clientY,
+            fromControl: !!control,
+            quizSwipe,
+            captured: false,
+            target: (control as HTMLElement | null) ?? null,
+            scroller,
+            scrollLeft: scroller?.scrollLeft ?? 0,
+            axis: null as "x" | "y" | null,
+            rowLocked: false,
+          };
+          swipe.current = gesture;
+          // На остальных экранах жест с кнопки или поля не ведём: тап остаётся тапом.
+          if (!quizSwipe && gesture.fromControl) return;
+          const node = event.currentTarget;
+          try {
+            node.setPointerCapture(event.pointerId);
+            gesture.captured = node.hasPointerCapture(event.pointerId);
+          } catch {
+            gesture.captured = false;
+          }
+        }}
+        onPointerMove={(event) => {
+          const start = swipe.current;
+          if (!start?.scroller) return;
+          const dx = event.clientX - start.x;
+          const dy = event.clientY - start.y;
+          if (!start.axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+            start.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+          }
+          if (start.axis !== "x") return;
+          // Явный свайп экрана забирает жест у горизонтальной ленты чипов.
+          if (Math.abs(dx) >= 72 && Math.abs(dy) < 48) {
+            start.rowLocked = true;
+            start.scroller.scrollLeft = start.scrollLeft;
+            return;
+          }
+          if (!start.rowLocked && Math.abs(dx) >= 12) {
+            start.scroller.scrollLeft = start.scrollLeft - dx;
+          }
+        }}
+        onPointerUp={(event) => {
+          const start = swipe.current;
+          swipe.current = null;
+          const node = event.currentTarget;
+          if (node.hasPointerCapture(event.pointerId)) {
+            try {
+              node.releasePointerCapture(event.pointerId);
+            } catch {
+              /* указатель уже отпущен */
+            }
+          }
+          if (!start || (start.fromControl && !start.quizSwipe)) return;
+          const dx = event.clientX - start.x;
+          const dy = event.clientY - start.y;
+          const swiped = Math.abs(dy) < 48 && Math.abs(dx) >= 72;
+          if (!swiped) {
+            // Короткий тап по чипу: захват указателя иначе съедает click.
+            const tap = Math.abs(dx) < 12 && Math.abs(dy) < 12;
+            if (tap && start.captured && start.quizSwipe && start.target) {
+              start.target.click();
+              swallowFollowingClick();
+            }
+            return;
+          }
+          if (start.scroller) start.scroller.scrollLeft = start.scrollLeft;
+          if (start.fromControl) swallowFollowingClick();
+          // На шагах анкеты вправо — дальше, влево — назад.
+          // На остальных экранах вправо по-прежнему возвращает.
+          if (start.quizSwipe) {
+            if (dx > 0) goNext();
+            else goBack();
+          } else if (dx > 0) goBack();
+        }}
+        onPointerCancel={() => {
+          const start = swipe.current;
+          swipe.current = null;
+          if (start?.rowLocked && start.scroller) {
+            start.scroller.scrollLeft = start.scrollLeft;
+          }
+        }}
+      >
         {step === "landing" && (
           <div className="screen landing">
             <header className="home-bar">
@@ -485,17 +821,20 @@ export default function App() {
                 </span>
               </span>
             </header>
-            <h1>
-              Найдите своего
-              <br />
-              психолога
-            </h1>
-            <img className="home-hero" src={chair} alt="" />
-            <p className="home-caption">Индивидуальные онлайн-сессии</p>
-            <button className="btn" onClick={() => setStep("quiz1")}>
-              подобрать психолога →
-            </button>
-            <nav className="home-links">
+            <div className="home-center">
+              <h1>
+                Найдите своего
+                <br />
+                психолога
+              </h1>
+              <img className="home-hero" src={chair} alt="" />
+              <p className="home-caption">Индивидуальные онлайн-сессии</p>
+            </div>
+            <div className="home-bottom">
+              <button className="btn" onClick={() => setStep("quiz1")}>
+                подобрать психолога →
+              </button>
+              <nav className="home-links">
               <button
                 className="link-btn"
                 onClick={() => {
@@ -509,10 +848,8 @@ export default function App() {
               <button className="link-btn" onClick={() => setStep("auth")}>
                 Войти
               </button>
-              <button className="link-btn" onClick={() => setStep("therapistLogin")}>
-                Я психолог
-              </button>
             </nav>
+            </div>
           </div>
         )}
 
@@ -537,9 +874,6 @@ export default function App() {
 
         {step === "quiz1" && (
           <div className="screen">
-            <button className="back" onClick={fromCabinet ? openCabinet : () => setStep("landing")}>
-              ← {fromCabinet ? "В личный кабинет" : "На главную"}
-            </button>
             <Progress n={1} />
             <h2>Для кого ищем специалиста?</h2>
             {(
@@ -565,78 +899,19 @@ export default function App() {
         )}
 
         {step === "quiz2" && (
-          <div className="screen" style={{ overflowY: "auto" }}>
-            <button className="back" onClick={() => setStep("quiz1")}>
-              ← Назад
-            </button>
+          <div className="screen swipeable">
+            <div className="screen-scroll">
             <Progress n={2} />
             <h2>Что вас беспокоит?</h2>
-            <p>Мы здесь, чтобы помочь вам найти своего психолога.</p>
-
-            <label className="story">
-              <textarea
-                rows={3}
-                value={quiz.story}
-                placeholder="Опишите в двух-трёх предложениях. Мы тут, чтобы помочь вам."
-                onChange={(e) => {
-                  setQuiz({ ...quiz, story: e.target.value });
-                  setGuess(null);
-                  setStoryChecked(false);
-                }}
-              />
-            </label>
-            {quiz.story.trim().length > 0 && guess === null && !storyChecked && (
-              <button
-                className="btn secondary small"
-                style={{ alignSelf: "flex-start", marginBottom: 14 }}
-                onClick={() => setGuess(interpretTopics(quiz.story))}
-              >
-                Подобрать темы по тексту
-              </button>
-            )}
-            {guess !== null && (
-              <div className="notice guess">
-                {guess.length === 0 ? (
-                  <span className="grow">
-                    Не получилось распознать тему. Выберите её ниже или «{UNSURE}» — психолог
-                    разберётся на первой встрече.
-                  </span>
-                ) : (
-                  <div className="grow">
-                    <div>
-                      Правильно ли мы поняли, что вас беспокоит:{" "}
-                      <strong>{guess.join(", ").toLowerCase()}</strong>?
-                    </div>
-                    <div className="row" style={{ marginTop: 10 }}>
-                      <button
-                        className="btn small"
-                        onClick={() => {
-                          const merged = [
-                            ...quiz.topics.filter((t) => t !== UNSURE),
-                            ...guess.filter((g) => !quiz.topics.includes(g)),
-                          ].slice(0, MAX_TOPICS);
-                          setQuiz({ ...quiz, topics: merged });
-                          setGuess(null);
-                          setStoryChecked(true);
-                        }}
-                      >
-                        Да, отметить
-                      </button>
-                      <button className="btn secondary small" onClick={() => setGuess(null)}>
-                        Нет, выберу сам
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+            <p className="fit-count">
+              Под ваш запрос подходят {fitNow}{" "}
+              {plural(fitNow, ["психолог", "психолога", "психологов"])}
+            </p>
 
             {TOPIC_GROUPS.map((group) => (
-              <div key={group.title}>
-                <div className="queue-title" style={{ marginTop: 6 }}>
-                  {group.title}
-                </div>
-                <div className="chips" style={{ marginBottom: 8 }}>
+              <div key={group.title} className="topic-group">
+                <div className="queue-title">{group.title}</div>
+                <div className="chips nudge">
                   {group.topics.map((topic) => (
                     <button
                       key={topic}
@@ -659,23 +934,28 @@ export default function App() {
                 {UNSURE}
               </button>
             </div>
-            <button
-              className={`btn mt-auto ${quiz.story.trim() ? "progress fill-40" : ""}`}
-              onClick={() => setStep("quiz3")}
-            >
-              {quiz.story.trim() ? "далее" : "подобрать психолога →"}
-            </button>
+            </div>
+            <div className="dock">
+              <button
+                className="btn progress"
+                style={{ ["--fill" as string]: `${Math.round((quiz.topics.length / MAX_TOPICS) * 100)}%` }}
+                disabled={quiz.topics.length === 0}
+                onClick={() => setStep("quiz3")}
+              >
+                <span className="btn-label">далее</span>
+              </button>
+            </div>
           </div>
         )}
-
         {step === "quiz3" && (
-          <div className="screen" style={{ overflowY: "auto" }}>
-            <button className="back" onClick={() => setStep("quiz2")}>
-              ← Назад
-            </button>
+          <div className="screen swipeable">
+            <div className="screen-scroll">
             <Progress n={3} />
             <h2>Давайте немного уточним</h2>
-            <p>Так мы подберём подходящего психолога.</p>
+            <p className="fit-count">
+              Под ваш запрос подходят {fitNow}{" "}
+              {plural(fitNow, ["психолог", "психолога", "психологов"])}
+            </p>
             <div className="ask-card">
               <strong>Какого пола должен быть психолог?</strong>
               <OptionRow
@@ -704,23 +984,25 @@ export default function App() {
                 onChange={(budget) => setQuiz({ ...quiz, budget })}
               />
             </div>
-            <button className="btn progress fill-70 mt-auto" onClick={finishQuiz}>
-              далее
-            </button>
+            </div>
+            <div className="dock">
+              <button
+                className="btn progress"
+                style={{
+                  ["--fill" as string]: `${Math.round(([quiz.gender, quiz.age, quiz.budget].filter((value) => value != null).length / 3) * 100)}%`,
+                }}
+                disabled={quiz.gender == null || quiz.age == null || quiz.budget == null}
+                onClick={() => void finishQuiz()}
+              >
+                <span className="btn-label">далее</span>
+              </button>
+            </div>
+            <SwipeHint />
           </div>
         )}
 
         {step === "auth" && (
-          <div className="screen" style={{ overflowY: "auto" }}>
-            <button
-              className="back"
-              onClick={() => {
-                setError("");
-                setStep(selected && slot ? "checkout" : fromQuiz ? "quiz3" : "landing");
-              }}
-            >
-              ← Назад
-            </button>
+          <div className="screen overlay-host" style={{ overflowY: "auto" }}>
             <h2>
               {selected && slot
                 ? "Войдите, чтобы оплатить"
@@ -731,56 +1013,162 @@ export default function App() {
             <p>
               {fromQuiz
                 ? "Авторизуйтесь, чтобы открыть и сохранить подборку."
-                : "Войдите по номеру телефона или через Google, Apple, Telegram."}
+                : "Один вход для клиента и психолога. Роль определится сама."}
             </p>
-            {phoneInput}
-            {error && <p className="error">{error}</p>}
-            {fromQuiz && <p className="hint">Демовход. Код не отправляется.</p>}
-            <button
-              className="btn"
-              onClick={async () => {
-                if (await sendCode()) setStep("otp");
-              }}
-            >
-              получить код
-            </button>
-            <p className="hint" style={{ marginTop: 10 }}>
-              Код пришлём в WhatsApp или Telegram, если их нет — по SMS. Номер проверяем один
-              раз, дальше вход без кода.
-            </p>
-            <div className="divider">или войти через</div>
-            <div className="providers">
+            <div className="auth-tabs">
+              <button
+                type="button"
+                className={authMode === "phone" ? "on" : ""}
+                onClick={() => {
+                  setError("");
+                  setAuthMode("phone");
+                }}
+              >
+                Телефон
+              </button>
+              <button
+                type="button"
+                className={authMode === "email" ? "on" : ""}
+                onClick={() => {
+                  setError("");
+                  setAuthMode("email");
+                }}
+              >
+                Почта
+              </button>
+            </div>
+            {authMode === "phone" && (
+              <>
+                {phoneInput}
+                {error && <p className="error">{error}</p>}
+                {fromQuiz && <p className="hint">Демовход. Код не отправляется.</p>}
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    if (await sendCode()) setStep("otp");
+                  }}
+                >
+                  получить код
+                </button>
+                <p className="hint" style={{ marginTop: 10 }}>
+                  Код пришлём в WhatsApp или Telegram, если их нет — по SMS. Номер проверяем один
+                  раз, дальше вход без кода.
+                </p>
+              </>
+            )}
+            {authMode === "email" && (
+              <>
+                <input
+                  className="auth-field"
+                  type="email"
+                  value={email}
+                  aria-label="Почта"
+                  placeholder="name@example.com"
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+                <input
+                  className="auth-field"
+                  type="password"
+                  value={password}
+                  aria-label="Пароль"
+                  placeholder="Пароль"
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                {error && <p className="error">{error}</p>}
+                <button className="btn" onClick={() => void submitEmail()}>
+                  Войти
+                </button>
+                <p className="hint">
+                  Демо кабинета психолога: {DEMO_PSYCHOLOGIST_EMAIL}, пароль любой.
+                </p>
+              </>
+            )}
+            {authMode === "sso" && (
+              <>
+                <input
+                  className="auth-field"
+                  type="email"
+                  value={workEmail}
+                  aria-label="Рабочая почта"
+                  placeholder="name@company.com"
+                  onChange={(event) => setWorkEmail(event.target.value)}
+                />
+                {error && <p className="error">{error}</p>}
+                <button className="btn" onClick={() => void submitSso()}>
+                  Войти по рабочей почте
+                </button>
+                <p className="hint">Демо деактивации: {DEMO_DEACTIVATED_EMAIL}</p>
+              </>
+            )}
+            <div className="divider">или</div>
+            <div className="provider-row">
               {PROVIDERS.map((p) => (
-                <button key={p.id} className="provider" onClick={() => loginWith(p.id)}>
-                  <span
-                    className="provider-mark"
-                    aria-hidden="true"
-                    style={{ background: p.color, color: p.darkMark ? "#1c1915" : "white" }}
-                  >
-                    {p.mark}
-                  </span>
-                  {p.label}
+                <button
+                  key={p.id}
+                  type="button"
+                  className="provider-circle"
+                  aria-label={`Войти через ${p.label}`}
+                  onClick={() => loginWith(p.id)}
+                >
+                  <ProviderMark provider={p.id} />
                 </button>
               ))}
             </div>
             <p className="hint" style={{ marginTop: 16 }}>
-              В прототипе вход через сервисы срабатывает сразу. Телефон попросим после первой
-              оплаты — чтобы можно было восстановить доступ.
+              В прототипе Google, Apple и Telegram срабатывают сразу. Телефон попросим после
+              первой оплаты — чтобы можно было восстановить доступ.
             </p>
+            {workLocked && (
+              <div className="sheet-back">
+                <div className="sheet" role="dialog" aria-labelledby="work-locked-title">
+                  <h2 id="work-locked-title">Рабочий аккаунт деактивирован</h2>
+                  <p>
+                    Доступ по рабочей почте закрыт. Сессии, переписку и баланс сохраним. Войдите
+                    другим способом — аккаунты соединятся.
+                  </p>
+                  <div className="provider-row">
+                    {PROVIDERS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="provider-circle"
+                        aria-label={`Войти через ${p.label}`}
+                        onClick={() => loginWith(p.id)}
+                      >
+                        <ProviderMark provider={p.id} />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="sheet-actions">
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => {
+                        setWorkLocked(false);
+                        setAuthMode("phone");
+                      }}
+                    >
+                      Войти по телефону
+                    </button>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => {
+                        setWorkLocked(false);
+                        setAuthMode("email");
+                      }}
+                    >
+                      Войти по почте
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {step === "otp" && (
           <div className="screen">
-            <button
-              className="back"
-              onClick={() => {
-                setError("");
-                setStep("auth");
-              }}
-            >
-              ← Назад
-            </button>
             <h2>Введите код</h2>
             <p>
               Отправили код в <strong>{OTP_CHANNELS[otpChannel]}</strong> на +7 {phone}. В
@@ -852,6 +1240,7 @@ export default function App() {
               setWanted(next);
               setFreeIds(null);
               setShowBusy(false);
+              setShowMore(false);
               setStep("matches");
             }}
           />
@@ -860,67 +1249,65 @@ export default function App() {
         {step === "matches" && wanted && (
           <div className="screen" style={{ overflowY: "auto" }}>
             <Brand step={2} />
-            <button className="back" onClick={() => setStep("time")}>
-              ← К выбору времени
-            </button>
             <h2>Выберите психолога</h2>
-            <div className="wanted">
-              <div className="grow">
-                <strong>{wanted.label}</strong>
-                <div className="hint">
-                  {freeIds === null
-                    ? "Проверяем расписание…"
-                    : `Подходят по анкете и свободны: ${suitable.filter((m) => freeIds.has(m.id)).length}`}
-                  {isHot(wanted.startsAt) && (
-                    <span className="hot-price"> · горящее окно −{HOT_DISCOUNT * 100}%</span>
-                  )}
-                </div>
-              </div>
-              <button className="btn secondary small" onClick={() => setStep("time")}>
-                Другой день
-              </button>
-            </div>
-            {dayHours.length > 1 && (
-              <div className="time-strip" aria-label="Другое время в этот день">
-                {dayHours.map((h) => (
-                  <button
-                    key={h.slot.startsAt}
-                    className={`time-chip ${isHot(h.slot.startsAt) ? "hot" : ""} ${h.slot.startsAt === wanted.startsAt ? "on" : ""}`}
-                    aria-pressed={h.slot.startsAt === wanted.startsAt}
-                    onClick={() => {
-                      setWanted(h.slot);
-                      setShowBusy(false);
-                    }}
-                  >
-                    <strong>{formatTime(h.slot.startsAt)}</strong>
-                    <span>{h.count} псих.</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            <p className="fit-count">
+              {freeIds === null
+                ? "Проверяем расписание…"
+                : `Свободны в выбранное время: ${offered}${
+                    offeredExact === offered
+                      ? ""
+                      : offeredExact > 0
+                        ? `, из них полностью ${plural(offeredExact, ["подходит", "подходят", "подходят"])} ${offeredExact}`
+                        : ", подходят частично"
+                  }`}
+            </p>
 
-            {freeIds !== null && grouped.length === 0 && (
-              <p>В это время никто из подборки не свободен. Выберите другое окно.</p>
+            {freeIds !== null && grouped.length === 0 && rail.length === 0 && (
+              <p>В это время никто из подборки не свободен. Свайпните вправо и выберите другое окно.</p>
             )}
-            {grouped.map(([queue, list]) => (
-              <div key={queue}>
-                <div className="queue-title">{QUEUE_TITLES[queue]}</div>
-                {list.map((psy) => (
+            <MatchRail
+              list={rail}
+              highlight={quiz.topics}
+              startsAt={wanted.startsAt}
+              startId={profile?.startsAt === wanted.startsAt ? profile.psy.id : undefined}
+              favorites={favorites}
+              onFavorite={toggleFavorite}
+              onPick={bookWanted}
+              onProfile={(view) => {
+                setProfile({ ...view, startsAt: wanted.startsAt });
+                setStep("profile");
+              }}
+            />
+
+            {moreFree.length > 0 && !showMore && (
+              <button className="link-btn" style={{ marginTop: 6 }} onClick={() => setShowMore(true)}>
+                Ещё {moreFree.length}{" "}
+                {plural(moreFree.length, [
+                  "подходит по анкете и свободен",
+                  "подходят по анкете и свободны",
+                  "подходят по анкете и свободны",
+                ])}{" "}
+                в это время — показать
+              </button>
+            )}
+            {moreFree.length > 0 && showMore && (
+              <>
+                <div className="queue-title">Тоже подходят и свободны в это время</div>
+                {moreFree.map((psy) => (
                   <PsyCard
                     key={psy.id}
                     psy={psy}
-                    reason={psy.queue > 1 ? psy.reason : undefined}
                     highlight={quiz.topics}
-                    note={`${psy.gender === "female" ? "Свободна" : "Свободен"} ${wanted.label}`}
+                    note={psy.gender === "female" ? "Свободна в выбранное время" : "Свободен в выбранное время"}
+                    priceNow={slotPrice(psy.price, wanted.startsAt)}
                     favorite={favorites.includes(psy.id)}
                     onFavorite={() => toggleFavorite(psy.id)}
                     actionLabel="Выбрать психолога →"
                     onPick={() => bookWanted(psy)}
-                    onOtherTime={() => pickPsychologist(psy, "matches")}
                   />
                 ))}
-              </div>
-            ))}
+              </>
+            )}
 
             {busy.length > 0 && !showBusy && (
               <button className="link-btn" style={{ marginTop: 6 }} onClick={() => setShowBusy(true)}>
@@ -958,6 +1345,21 @@ export default function App() {
               </span>
             </button>
           </div>
+        )}
+
+        {step === "profile" && profile && wanted && (
+          <PsychologistPage
+            psy={profile.psy}
+            highlight={quiz.topics}
+            priceNow={profile.priceNow}
+            slotLabel={wanted.label}
+            reason={profile.reason}
+            favorite={favorites.includes(profile.psy.id)}
+            onFavorite={() => toggleFavorite(profile.psy.id)}
+            brandStep={2}
+            actionLabel="Выбрать психолога →"
+            onPick={() => bookWanted(profile.psy)}
+          />
         )}
 
         {step === "slot" && selected && (
@@ -1002,30 +1404,6 @@ export default function App() {
           />
         )}
 
-        {step === "therapistLogin" && (
-          <div className="screen">
-            <button className="back" onClick={() => setStep("landing")}>
-              ← На главную
-            </button>
-            <h2>Вход для психологов</h2>
-            <p>
-              Аккаунт психолога открывает платформа после проверки дипломов — по приглашению.
-              Самостоятельной регистрации специалистов нет.
-            </p>
-            <div className="card static">
-              <div className="hint">Приглашение для демо</div>
-              <strong>Анна Смирнова · КПТ, гештальт</strong>
-            </div>
-            <button className="btn" onClick={enterTherapist}>
-              Войти по приглашению
-            </button>
-            <p className="hint" style={{ marginTop: 14 }}>
-              Хотите пройти терапию сами? В кабинете психолога есть отдельный клиентский
-              аккаунт — под тем же входом.
-            </p>
-          </div>
-        )}
-
         {step === "therapist" && therapist && (
           <PsychologistCabinet
             psy={therapist}
@@ -1041,75 +1419,266 @@ export default function App() {
         {step === "checkout" && selected && slot && (
           <div className="screen" style={{ overflowY: "auto" }}>
             <Brand step={3} />
-            <button className="back" onClick={() => setStep(checkoutBack)}>
-              ← {checkoutBack === "matches" ? "К выбору психолога" : "Изменить время"}
-            </button>
-            <h2>Оплата сессии</h2>
-            <div className="pay-person">
-              <Avatar name={selected.name} src={selected.photo} />
-              <div>
-                <strong>{selected.name}</strong>
-                <div className="hint">{selected.method}</div>
-              </div>
-            </div>
-            <div className="pay-lines">
-              <strong>{slot.label}</strong>
-              <span className="hint">Формат: онлайн-сессия</span>
-            </div>
-            <div className="queue-title">Стоимость сессии</div>
-            <div className="header">
-              <span>Одна сессия</span>
-              <span>{formatMoney(selected.price)}</span>
-            </div>
-            {hotDiscount > 0 && (
-              <div className="header">
-                <span>Горящее окно</span>
-                <span className="hot-price">−{formatMoney(hotDiscount)}</span>
-              </div>
-            )}
-            {discount > 0 && (
-              <div className="header">
-                <span>Скидка на первую</span>
-                <span>−{formatMoney(discount)}</span>
-              </div>
-            )}
-            <div className="demo-note">
-              <strong>Демо-оплата</strong>
-              <span className="hint">Деньги не спишутся.</span>
-            </div>
-            <div className="pay-total">
-              <strong>К оплате</strong>
-              <strong>{formatMoney(total)}</strong>
-            </div>
-            <div className="pay-pills">
-              {PAYMENT_OPTIONS.map((option) => (
+            {payStage === "form" ? (
+              <>
+                <h2>Пополнение баланса</h2>
+                <div className="pay-person">
+                  <Avatar name={selected.name} src={selected.photo} />
+                  <div>
+                    <strong>{selected.name}</strong>
+                    <div className="hint">{selected.method}</div>
+                  </div>
+                </div>
+                <div className="pay-lines">
+                  <strong>{slot.label}</strong>
+                  <span className="hint">Сессия спишется с баланса</span>
+                </div>
+                <div className="queue-title">Сколько положить на счёт</div>
+                <p className="hint">
+                  Шкала от 0 ₽. Сессия стоит {sessionPoints.toLocaleString("ru-RU")} баллов. Справа
+                  начисляется бонус.
+                </p>
+                <input
+                  className="topup"
+                  type="range"
+                  min={0}
+                  max={TOPUP_MAX}
+                  step={100}
+                  value={Math.min(topup, TOPUP_MAX)}
+                  aria-label="Сумма пополнения"
+                  style={{ ["--fill" as string]: `${(Math.min(topup, TOPUP_MAX) / TOPUP_MAX) * 100}%` }}
+                  onChange={(event) => setTopup(Number(event.target.value))}
+                />
+                <div className="topup-scale">
+                  <span>0 ₽</span>
+                  <span>{formatMoney(TOPUP_MAX)}</span>
+                </div>
+                <div className="pay-total">
+                  <strong>К оплате</strong>
+                  <strong>{formatMoney(topup)}</strong>
+                </div>
+                <div className="pay-local">
+                  <button
+                    type="button"
+                    className={`pay-pill ${method === localMethod(place) ? "on" : ""}`}
+                    aria-pressed={method === localMethod(place)}
+                    onClick={() => setMethod(localMethod(place))}
+                  >
+                    {localLabel(place)}
+                  </button>
+                </div>
+                <div className="pay-quiet">
+                  {quietMethods(place).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`minor ${method === item.id ? "on" : ""}`}
+                      aria-pressed={method === item.id}
+                      onClick={() => setMethod(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="hint" style={{ marginTop: 8 }}>
+                  {PAYMENT_OPTIONS.find((option) => option.id === method)?.hint}. Отмена и перенос
+                  бесплатно, если до сессии больше 24 часов.
+                </p>
+                <div className="pay-sticky">
+                  <aside className="info-window" aria-label="Баллы и бонусы">
+                    <div className="info-title">
+                      <span className="info-mark" aria-hidden="true">
+                        i
+                      </span>
+                      <strong>Курс: 1 балл = {POINT_RUB} ₽</strong>
+                    </div>
+                    <p>Платите в рублях. На баланс зачисляются баллы — ими оплачиваются сессии.</p>
+                    <p>
+                      Зачислим <strong>{credited.toLocaleString("ru-RU")} баллов</strong>
+                      {bonusPts > 0 && (
+                        <>
+                          {" "}
+                          <span className="bonus-pill">бонус +{bonusPts.toLocaleString("ru-RU")}</span>
+                        </>
+                      )}
+                    </p>
+                    {!covered && (
+                      <p>Для записи нужно минимум {sessionPoints.toLocaleString("ru-RU")} баллов.</p>
+                    )}
+                    {discount > 0 && <p>Первая сессия дешевле на {formatMoney(discount)}.</p>}
+                    {hotDiscount > 0 && slot && <p>{discountReason(slot.startsAt)}</p>}
+                  </aside>
+                  <button
+                    className="btn"
+                    disabled={!covered}
+                    onClick={() => {
+                      if (!covered) return;
+                      if (!user) {
+                        setStep("auth");
+                        return;
+                      }
+                      // Kaspi / локальный СНГ — сразу QR; карты и крипта — сначала данные.
+                      setPayStage(method === "cis_card" ? "qr" : "details");
+                    }}
+                  >
+                    {!covered
+                      ? `Нужно минимум ${formatMoney(total)}`
+                      : user
+                        ? "Пополнить и записаться"
+                        : "Войти и оплатить"}
+                  </button>
+                </div>
+              </>
+            ) : payStage === "details" ? (
+              <>
+                <h2>
+                  {method === "crypto"
+                    ? "Данные перевода"
+                    : `Карта · ${payLabel(method, place)}`}
+                </h2>
+                <p className="hint">Демо: деньги не списываются, подойдут любые похожие на правду данные.</p>
+                {method === "crypto" ? (
+                  <div className="pay-details">
+                    <div className="queue-title">Сеть и валюта</div>
+                    <div className="pay-net">
+                      <button
+                        type="button"
+                        className={`chip ${cryptoNet === "USDT_TRC20" ? "on" : ""}`}
+                        aria-pressed={cryptoNet === "USDT_TRC20"}
+                        onClick={() => setCryptoNet("USDT_TRC20")}
+                      >
+                        USDT · TRC20
+                      </button>
+                      <button
+                        type="button"
+                        className={`chip ${cryptoNet === "USDT_ERC20" ? "on" : ""}`}
+                        aria-pressed={cryptoNet === "USDT_ERC20"}
+                        onClick={() => setCryptoNet("USDT_ERC20")}
+                      >
+                        USDT · ERC20
+                      </button>
+                    </div>
+                    <label className="field">
+                      Хэш транзакции
+                      <input
+                        className="auth-field"
+                        value={cryptoTx}
+                        placeholder="необязательно"
+                        autoComplete="off"
+                        onChange={(event) => setCryptoTx(event.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      Адрес, с которого отправите
+                      <input
+                        className="auth-field"
+                        value={cryptoFrom}
+                        placeholder="необязательно"
+                        autoComplete="off"
+                        onChange={(event) => setCryptoFrom(event.target.value)}
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <div className="pay-details">
+                    <label className="field">
+                      Номер карты
+                      <input
+                        className="auth-field"
+                        inputMode="numeric"
+                        autoComplete="cc-number"
+                        value={cardNumber}
+                        placeholder="ACCT-000003"
+                        onChange={(event) => setCardNumber(formatCardNumber(event.target.value))}
+                      />
+                    </label>
+                    <div className="pay-card-row">
+                      <label className="field">
+                        Срок MM/YY
+                        <input
+                          className="auth-field"
+                          inputMode="numeric"
+                          autoComplete="cc-exp"
+                          value={cardExpiry}
+                          placeholder="12/28"
+                          onChange={(event) => setCardExpiry(formatExpiry(event.target.value))}
+                        />
+                      </label>
+                      <label className="field">
+                        CVC
+                        <input
+                          className="auth-field"
+                          inputMode="numeric"
+                          autoComplete="cc-csc"
+                          value={cardCvc}
+                          placeholder="123"
+                          maxLength={4}
+                          onChange={(event) => setCardCvc(digitsOnly(event.target.value).slice(0, 4))}
+                        />
+                      </label>
+                    </div>
+                    <label className="field">
+                      Имя на карте
+                      <input
+                        className="auth-field"
+                        autoComplete="cc-name"
+                        value={cardName}
+                        placeholder="IVAN IVANOV"
+                        onChange={(event) => setCardName(event.target.value.toUpperCase())}
+                      />
+                    </label>
+                  </div>
+                )}
                 <button
-                  key={option.id}
-                  className={`pay-pill ${option.id === "cis_card" ? "kaspi" : ""} ${method === option.id ? "on" : ""}`}
-                  aria-pressed={method === option.id}
-                  onClick={() => setMethod(option.id)}
+                  className="btn"
+                  disabled={method === "crypto" ? !cryptoReady : !cardReady}
+                  onClick={() => setPayStage(method === "crypto" ? "crypto" : "bank")}
                 >
-                  {option.id === "cis_card"
-                    ? "Kaspi.kz"
-                    : option.id === "rf_card"
-                      ? "Карта РФ"
-                      : option.id === "world_card"
-                        ? "Другая карта"
-                        : "Крипто"}
+                  Продолжить
                 </button>
-              ))}
-            </div>
-            <p className="hint" style={{ marginTop: 12 }}>
-              {PAYMENT_OPTIONS.find((option) => option.id === method)?.hint}. Отмена и перенос
-              бесплатно, если до сессии больше 24 часов.
-            </p>
-            <button className="btn mt-auto" onClick={pay} disabled={paying}>
-              {paying
-                ? "Ждём подтверждения банка…"
-                : user
-                  ? "Оплатить"
-                  : "Войти и оплатить"}
-            </button>
+                <button className="btn secondary" style={{ marginTop: 10 }} onClick={backToPayForm}>
+                  Другой способ
+                </button>
+              </>
+            ) : (
+              <>
+                <h2>
+                  {payStage === "qr"
+                    ? `Оплата через ${payLabel("cis_card", place)}`
+                    : payStage === "crypto"
+                      ? "Перевод криптовалюты"
+                      : "Банк подтверждает карту"}
+                </h2>
+                {payStage === "qr" && (
+                  <>
+                    <p>Отсканируйте код в приложении банка и подтвердите {formatMoney(topup)}.</p>
+                    <div className="qr" aria-hidden="true" />
+                  </>
+                )}
+                {payStage === "crypto" && (
+                  <p>
+                    Переведите {formatMoney(topup)} в{" "}
+                    {cryptoNet === "USDT_ERC20" ? "USDT, сеть ERC20" : "USDT, сеть TRC20"}, на адрес
+                    TSezimDemo1111. После сети нажмите «Я отправил».
+                  </p>
+                )}
+                {payStage === "bank" && (
+                  <p>Банк проверяет карту. В прототипе платёж подтверждается на следующем шаге, деньги не списываются.</p>
+                )}
+                <button className="btn" onClick={pay} disabled={paying}>
+                  {paying
+                    ? "Ждём подтверждения…"
+                    : payStage === "qr"
+                      ? "Я оплатил"
+                      : payStage === "crypto"
+                        ? "Я отправил"
+                        : "Подтвердить"}
+                </button>
+                <button className="btn secondary" style={{ marginTop: 10 }} onClick={backToPayForm}>
+                  Другой способ
+                </button>
+              </>
+            )}
           </div>
         )}
 
@@ -1176,6 +1745,114 @@ export default function App() {
   );
 }
 
+/** Лучшее совпадение в центре, соседи выглядывают слева и справа. */
+function centerBest<T>(list: T[]): T[] {
+  if (list.length < 2) return list;
+  const [best, ...rest] = list;
+  const right = rest.filter((_, index) => index % 2 === 0);
+  const left = rest.filter((_, index) => index % 2 === 1);
+  if (left.length === 0 && right.length > 0) {
+    const [first, ...tail] = right;
+    return [first, best, ...tail];
+  }
+  return [...left.reverse(), best, ...right];
+}
+
+function MatchRail({
+  list,
+  highlight,
+  startsAt,
+  favorites,
+  onFavorite,
+  onPick,
+  onProfile,
+  startId,
+}: {
+  list: MatchResult[];
+  highlight: string[];
+  startsAt: string;
+  favorites: string[];
+  onFavorite: (id: string) => void;
+  onPick: (psy: MatchResult) => void;
+  /** Открыть страницу психолога с той же ценой и пояснением, что на карточке. */
+  onProfile: (view: { psy: MatchResult; priceNow: number; reason?: string }) => void;
+  /** Карточка, на которой открыть карусель; по умолчанию — лучшее совпадение. */
+  startId?: string;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const key = list.map((psy) => `${psy.id}:${psy.queue}`).join("|");
+  const slides = centerBest(list);
+  const bestId = list[0]?.id ?? "";
+  const firstId = startId && list.some((psy) => psy.id === startId) ? startId : bestId;
+  const [focusId, setFocusId] = useState(firstId);
+
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root || !firstId) return;
+    const align = () => {
+      const first = root.querySelector<HTMLElement>(`[data-id="${firstId}"]`);
+      if (!first) return;
+      root.scrollLeft = Math.max(0, first.offsetLeft - (root.clientWidth - first.clientWidth) / 2);
+      setFocusId(firstId);
+    };
+    align();
+    const frame = requestAnimationFrame(align);
+    return () => cancelAnimationFrame(frame);
+  }, [key, firstId]);
+
+  function onScroll() {
+    const root = scroller.current;
+    if (!root) return;
+    const mid = root.scrollLeft + root.clientWidth / 2;
+    let next = "";
+    let dist = Infinity;
+    root.querySelectorAll<HTMLElement>("[data-id]").forEach((node) => {
+      const delta = Math.abs(node.offsetLeft + node.clientWidth / 2 - mid);
+      if (delta < dist) {
+        dist = delta;
+        next = node.dataset.id ?? "";
+      }
+    });
+    if (next) setFocusId((prev) => (prev === next ? prev : next));
+  }
+
+  if (slides.length === 0) return null;
+
+  return (
+    <div className="carousel" ref={scroller} onScroll={onScroll}>
+      {slides.map((psy) => {
+        const priceNow = slotPrice(psy.price, startsAt);
+        const reason = psy.queue > 1 ? `Может подойти: ${psy.reason}` : undefined;
+        return (
+          <div className="carousel-item" key={psy.id} data-id={psy.id}>
+            <PsyCard
+              psy={psy}
+              layout="slide"
+              focused={psy.id === focusId}
+              highlight={highlight}
+              priceNow={priceNow}
+              favorite={favorites.includes(psy.id)}
+              onFavorite={() => onFavorite(psy.id)}
+              reason={reason}
+              actionLabel="Выбрать психолога →"
+              onPick={() => onPick(psy)}
+              onProfile={() => onProfile({ psy, priceNow, reason })}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SwipeHint() {
+  return (
+    <p className="swipe-hint" aria-hidden="true">
+      свайпните вправо
+    </p>
+  );
+}
+
 function Progress({ n }: { n: number }) {
   return (
     <div className="progress">
@@ -1193,7 +1870,7 @@ function OptionRow<T extends string | number>({
   onChange,
 }: {
   options: [T, string][];
-  value: T;
+  value: T | null;
   onChange: (value: T) => void;
 }) {
   return (

@@ -135,12 +135,37 @@ export const HOT_WINDOW_HOURS = 48;
 /** Скидка на горящее окно. */
 export const HOT_DISCOUNT = 0.15;
 
+/** Акция «Счастливые часы»: эти часы на календаре отмечены отдельно от горящих. */
+export const PROMO_HOURS = [10, 16];
+export const PROMO_DISCOUNT = 0.1;
+export const PROMO_TITLE = "Счастливые часы";
+
 export function isHot(startsAt: string, now = new Date()): boolean {
   const hours = (new Date(startsAt).getTime() - now.getTime()) / 3_600_000;
   return hours >= 0 && hours <= HOT_WINDOW_HOURS;
 }
 
-/** Цена сессии с учётом скидки за горящее окно, округлённая до 10 ₽. */
+export function isPromo(startsAt: string): boolean {
+  return PROMO_HOURS.includes(new Date(startsAt).getHours());
+}
+
+/** Почему у выбранного слота скидка. null — обычная цена. */
+export function discountReason(startsAt: string, now = new Date()): string | null {
+  const hot = isHot(startsAt, now);
+  const promo = isPromo(startsAt);
+  if (hot && promo) {
+    return `Горящая сессия и «${PROMO_TITLE}»: действует большая скидка, −${HOT_DISCOUNT * 100}%.`;
+  }
+  if (hot) return `Горящая сессия: до начала меньше ${HOT_WINDOW_HOURS} часов, поэтому цена ниже.`;
+  if (promo) return `«${PROMO_TITLE}»: акционное окно, размер скидки задаёт маркетинг.`;
+  return null;
+}
+
+/** Цена сессии со скидкой горящего окна или акции; если обе — берётся большая. */
 export function slotPrice(price: number, startsAt: string, now = new Date()): number {
-  return isHot(startsAt, now) ? Math.round((price * (1 - HOT_DISCOUNT)) / 10) * 10 : price;
+  const hot = isHot(startsAt, now);
+  const promo = isPromo(startsAt);
+  if (!hot && !promo) return price;
+  const factor = Math.min(hot ? 1 - HOT_DISCOUNT : 1, promo ? 1 - PROMO_DISCOUNT : 1);
+  return Math.round((price * factor) / 10) * 10;
 }

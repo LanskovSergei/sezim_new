@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent, ReactNode, UIEvent } from "react";
 import { FREE_CANCEL_HOURS, api, hoursUntil } from "./api/client";
 import { BookingCard } from "./components/BookingCard";
 import { Avatar } from "./components/Avatar";
@@ -14,6 +14,7 @@ import {
   userLabel,
 } from "./lib/labels";
 import type { Booking, ChatMessage, MoodEntry, Psychologist, Quiz, User } from "./types";
+import "./cabinet-sections.css";
 
 type Tab = "sessions" | "chats" | "payments" | "profile";
 
@@ -278,6 +279,8 @@ function SessionsTab({
   onEnterRoom: (booking: Booking) => void;
 }) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [sectionIndex, setSectionIndex] = useState(0);
+  const sectionsRef = useRef<HTMLDivElement>(null);
 
   const { upcoming, past, cancelled } = useMemo(() => {
     const now = Date.now();
@@ -298,6 +301,87 @@ function SessionsTab({
     return last ? psychologists.find((p) => p.id === last.psychologistId) : undefined;
   }, [bookings]);
   const favoriteList = psychologists.filter((p) => favorites.includes(p.id) && p.id !== mine?.id);
+
+  const sectionIds = useMemo(() => {
+    const ids = ["upcoming", "past"];
+    if (cancelled.length > 0) ids.push("cancelled");
+    ids.push("favorites", "mood");
+    return ids;
+  }, [cancelled.length]);
+
+  function onSectionsScroll(event: UIEvent<HTMLDivElement>) {
+    const node = event.currentTarget;
+    const card = node.querySelector(".cab-section") as HTMLElement | null;
+    if (!card) return;
+    const step = card.offsetWidth + 12;
+    if (step <= 0) return;
+    const next = Math.round(node.scrollLeft / step);
+    setSectionIndex(Math.max(0, Math.min(sectionIds.length - 1, next)));
+  }
+
+  function goToSection(index: number) {
+    const node = sectionsRef.current;
+    const card = node?.querySelector(".cab-section") as HTMLElement | null;
+    if (!node || !card) return;
+    const step = card.offsetWidth + 12;
+    node.scrollTo({ left: step * index, behavior: "smooth" });
+    setSectionIndex(index);
+  }
+
+  function renderUpcomingCard(booking: Booking) {
+    const free = hoursUntil(booking) >= FREE_CANCEL_HOURS;
+    return (
+      <BookingCard key={booking.id} booking={booking}>
+        {confirmId === booking.id ? (
+          <div className="confirm">
+            <strong>Отменить сессию?</strong>
+            <span className="hint">
+              {free
+                ? `До начала больше 24 часов: вернём ${formatMoney(booking.amount)} на карту.`
+                : "До начала меньше 24 часов: по условиям оплата не возвращается."}
+            </span>
+            <div className="row">
+              <button
+                className="btn small"
+                onClick={async () => {
+                  await onCancel(booking);
+                  setConfirmId(null);
+                }}
+              >
+                Отменить запись
+              </button>
+              <button className="btn secondary small" onClick={() => setConfirmId(null)}>
+                Оставить
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <button className="btn small" onClick={() => onEnterRoom(booking)}>
+              Войти в комнату
+            </button>
+            <button
+              className="btn secondary small"
+              disabled={!free}
+              title={free ? undefined : "Перенос возможен не позже чем за 24 часа"}
+              onClick={() => onReschedule(booking)}
+            >
+              Перенести
+            </button>
+            <button className="btn secondary small" onClick={() => setConfirmId(booking.id)}>
+              Отменить
+            </button>
+            <button
+              className="btn secondary small"
+              onClick={() => onChat(booking.psychologistId)}
+            >
+              Чат
+            </button>
+          </>
+        )}
+      </BookingCard>
+    );
+  }
 
   return (
     <>
@@ -333,111 +417,148 @@ function SessionsTab({
         )}
       </div>
 
-      <div className="queue-title">Ближайшие</div>
-      {upcoming.length === 0 && (
-        <p>Пока нет записей. Подберите специалиста по анкете.</p>
-      )}
-      {upcoming.map((booking) => {
-        const free = hoursUntil(booking) >= FREE_CANCEL_HOURS;
-        return (
-          <BookingCard key={booking.id} booking={booking}>
-            {confirmId === booking.id ? (
-              <div className="confirm">
-                <strong>Отменить сессию?</strong>
-                <span className="hint">
-                  {free
-                    ? `До начала больше 24 часов: вернём ${formatMoney(booking.amount)} на карту.`
-                    : "До начала меньше 24 часов: по условиям оплата не возвращается."}
+      <div className="cab-sections-wrap">
+        <div
+          ref={sectionsRef}
+          className="cab-sections"
+          onScroll={onSectionsScroll}
+          aria-label="Разделы сессий"
+        >
+          <section className="cab-section" aria-label="Ближайшие">
+            <div className="cab-section-head">
+              <h3 className="cab-section-title">
+                <span className="cab-section-glyph" aria-hidden="true">
+                  →
                 </span>
-                <div className="row">
-                  <button
-                    className="btn small"
-                    onClick={async () => {
-                      await onCancel(booking);
-                      setConfirmId(null);
-                    }}
-                  >
-                    Отменить запись
-                  </button>
-                  <button className="btn secondary small" onClick={() => setConfirmId(null)}>
-                    Оставить
-                  </button>
+                Ближайшие
+              </h3>
+            </div>
+            <div className="cab-section-body">
+              {upcoming.length === 0 ? (
+                <div className="cab-empty">
+                  <p className="cab-empty-lead">Пока нет записей</p>
+                  <p>Подберите специалиста по анкете — ближайшая сессия появится здесь.</p>
                 </div>
+              ) : (
+                upcoming.map(renderUpcomingCard)
+              )}
+            </div>
+          </section>
+
+          <section className="cab-section" aria-label="Прошедшие">
+            <div className="cab-section-head">
+              <h3 className="cab-section-title">
+                <span className="cab-section-glyph" aria-hidden="true">
+                  ✓
+                </span>
+                Прошедшие
+              </h3>
+            </div>
+            <div className="cab-section-body">
+              {past.length === 0 ? (
+                <div className="cab-empty">
+                  <p className="cab-empty-lead">Здесь будут завершённые сессии</p>
+                  <p>После первой встречи появится история и кнопка написать психологу.</p>
+                </div>
+              ) : (
+                past.map((booking) => (
+                  <BookingCard key={booking.id} booking={booking} past>
+                    <button
+                      className="btn secondary small"
+                      onClick={() => onChat(booking.psychologistId)}
+                    >
+                      Написать психологу
+                    </button>
+                  </BookingCard>
+                ))
+              )}
+            </div>
+          </section>
+
+          {cancelled.length > 0 && (
+            <section className="cab-section" aria-label="Отменённые">
+              <div className="cab-section-head">
+                <h3 className="cab-section-title">
+                  <span className="cab-section-glyph" aria-hidden="true">
+                    ×
+                  </span>
+                  Отменённые
+                </h3>
               </div>
-            ) : (
-              <>
-                <button className="btn small" onClick={() => onEnterRoom(booking)}>
-                  Войти в комнату
-                </button>
-                <button
-                  className="btn secondary small"
-                  disabled={!free}
-                  title={free ? undefined : "Перенос возможен не позже чем за 24 часа"}
-                  onClick={() => onReschedule(booking)}
-                >
-                  Перенести
-                </button>
-                <button className="btn secondary small" onClick={() => setConfirmId(booking.id)}>
-                  Отменить
-                </button>
-                <button
-                  className="btn secondary small"
-                  onClick={() => onChat(booking.psychologistId)}
-                >
-                  Чат
-                </button>
-              </>
-            )}
-          </BookingCard>
-        );
-      })}
+              <div className="cab-section-body">
+                {cancelled.map((booking) => (
+                  <BookingCard key={booking.id} booking={booking} />
+                ))}
+              </div>
+            </section>
+          )}
 
-      <div className="queue-title">Прошедшие</div>
-      {past.length === 0 && <p>Здесь появятся завершённые сессии.</p>}
-      {past.map((booking) => (
-        <BookingCard key={booking.id} booking={booking} past>
-          <button
-            className="btn secondary small"
-            onClick={() => onChat(booking.psychologistId)}
-          >
-            Написать психологу
-          </button>
-        </BookingCard>
-      ))}
-
-      {cancelled.length > 0 && (
-        <>
-          <div className="queue-title">Отменённые</div>
-          {cancelled.map((booking) => (
-            <BookingCard key={booking.id} booking={booking} />
-          ))}
-        </>
-      )}
-
-      <div className="header queue-title" style={{ marginBottom: 8 }}>
-        <span>Избранные психологи</span>
-        <button className="link-btn" onClick={onOpenFavorites}>
-          Каталог →
-        </button>
-      </div>
-      {favoriteList.length === 0 ? (
-        <p className="hint">Отмечайте ♡ в каталоге — здесь появится ваша подборка любимых.</p>
-      ) : (
-        <div className="fav-strip">
-          {favoriteList.map((psy) => (
-            <div key={psy.id} className="fav-card">
-              <Avatar name={psy.name} src={psy.photo} size="small" />
-              <strong>{psy.name}</strong>
-              <span className="hint">{formatMoney(psy.price)}</span>
-              <button className="btn secondary small" onClick={() => onBookWith(psy)}>
-                Записаться
+          <section className="cab-section" aria-label="Избранные психологи">
+            <div className="cab-section-head">
+              <h3 className="cab-section-title">
+                <span className="cab-section-glyph" aria-hidden="true">
+                  ★
+                </span>
+                Избранные
+              </h3>
+              <button className="cab-section-link" onClick={onOpenFavorites}>
+                Каталог →
               </button>
             </div>
-          ))}
-        </div>
-      )}
+            <div className="cab-section-body">
+              {favoriteList.length === 0 ? (
+                <div className="cab-empty">
+                  <p className="cab-empty-lead">Пока пусто</p>
+                  <p>Отмечайте ♡ в каталоге — здесь соберётся ваша подборка.</p>
+                </div>
+              ) : (
+                <div className="cab-fav-strip">
+                  {favoriteList.map((psy) => (
+                    <div key={psy.id} className="cab-fav-card">
+                      <Avatar name={psy.name} src={psy.photo} size="small" />
+                      <strong>{psy.name}</strong>
+                      <span className="hint">{formatMoney(psy.price)}</span>
+                      <button className="btn secondary small" onClick={() => onBookWith(psy)}>
+                        Записаться
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
 
-      <MoodDiary user={user} />
+          <section className="cab-section" aria-label="Дневник состояния">
+            <div className="cab-section-head">
+              <h3 className="cab-section-title">
+                <span className="cab-section-glyph" aria-hidden="true">
+                  ◐
+                </span>
+                Дневник состояния
+              </h3>
+            </div>
+            <div className="cab-section-body">
+              <MoodDiary user={user} />
+            </div>
+          </section>
+        </div>
+
+        <div className="cab-dots" role="tablist" aria-label="Позиция карусели">
+          {sectionIds.map((id, index) => (
+            <button
+              key={id}
+              type="button"
+              className={`cab-dot ${sectionIndex === index ? "on" : ""}`}
+              aria-label={`Раздел ${index + 1} из ${sectionIds.length}`}
+              aria-current={sectionIndex === index ? "true" : undefined}
+              onClick={() => goToSection(index)}
+            />
+          ))}
+          <span className="cab-dots-count">
+            {sectionIndex + 1}/{sectionIds.length}
+          </span>
+        </div>
+      </div>
     </>
   );
 }
@@ -598,7 +719,7 @@ function ProfileTab({
         </div>
       </form>
 
-      {user.ownerPsychologistId && (
+      {(user.ownerPsychologistId || user.psychologistId) && (
         <div className="notice">
           <span className="grow">
             Это ваш клиентский аккаунт: коллеги видят вас как обычного клиента.
@@ -686,34 +807,35 @@ function MoodDiary({ user }: { user: User }) {
 
   return (
     <>
-      <div className="queue-title">Дневник состояния</div>
-      <div className="card static">
-        <div className="hint" style={{ marginBottom: 8 }}>
-          Как вы сегодня? Психолог увидит динамику перед сессией.
-        </div>
-        <div className="mood-scale" role="radiogroup" aria-label="Самочувствие сегодня">
-          {MOOD_LABELS.map((label, i) => (
-            <button
-              key={label}
-              className={todayValue === i + 1 ? "on" : ""}
-              aria-label={label}
-              title={label}
-              onClick={async () => setEntries(await api.saveMood(user.id, i + 1))}
-            >
-              {i + 1}
-            </button>
+      <p className="cab-mood-prompt">Как вы сегодня?</p>
+      <p className="cab-mood-hint">Психолог увидит динамику перед сессией.</p>
+      <div className="cab-mood-scale" role="radiogroup" aria-label="Самочувствие сегодня">
+        {MOOD_LABELS.map((label, i) => (
+          <button
+            key={label}
+            type="button"
+            className={todayValue === i + 1 ? "on" : ""}
+            aria-label={label}
+            title={label}
+            onClick={async () => setEntries(await api.saveMood(user.id, i + 1))}
+          >
+            <span className="cab-mood-num">{i + 1}</span>
+          </button>
+        ))}
+      </div>
+      <div className="cab-mood-ends" aria-hidden="true">
+        <span>Очень плохо</span>
+        <span>Отлично</span>
+      </div>
+      {recent.length > 0 && (
+        <div className="cab-mood-chart" aria-label="Динамика за последние дни">
+          {recent.map((e) => (
+            <span key={e.date} title={`${formatDay(e.date)}: ${MOOD_LABELS[e.value - 1]}`}>
+              <i style={{ height: `${e.value * 20}%` }} className={e.date === today ? "now" : ""} />
+            </span>
           ))}
         </div>
-        {recent.length > 0 && (
-          <div className="mood-chart" aria-label="Динамика за последние дни">
-            {recent.map((e) => (
-              <span key={e.date} title={`${formatDay(e.date)}: ${MOOD_LABELS[e.value - 1]}`}>
-                <i style={{ height: `${e.value * 20}%` }} className={e.date === today ? "now" : ""} />
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
+      )}
     </>
   );
 }

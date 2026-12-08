@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Brand } from "../components/Brand";
-import { isHot } from "../lib/availability";
+import { DiscountInfo } from "../components/DiscountInfo";
+import { isHot, isPromo } from "../lib/availability";
 import { plural } from "../lib/labels";
 import { loadAvailability, poolDays } from "../lib/pool";
 import type { Psychologist, Slot } from "../types";
@@ -26,7 +27,7 @@ function psyCount(n: number): string {
 }
 
 /** Шаг «Когда удобно»: общий календарь всех подходящих психологов. */
-export function TimeFirst({ list, initial = null, backLabel, onBack, onPick }: Props) {
+export function TimeFirst({ list, initial = null, onPick }: Props) {
   const [days, setDays] = useState<ReturnType<typeof poolDays> | null>(null);
   const [dayIndex, setDayIndex] = useState(0);
   const [hour, setHour] = useState<number | null>(null);
@@ -49,20 +50,10 @@ export function TimeFirst({ list, initial = null, backLabel, onBack, onPick }: P
     };
   }, [list, initial]);
 
-  const hot = useMemo(
-    () =>
-      (days ?? [])
-        .flatMap((d) => d.hours)
-        .filter((h) => isHot(h.slot.startsAt))
-        // Сначала окна, где выбор психологов больше.
-        .sort((a, b) => b.ids.length - a.ids.length || a.slot.startsAt.localeCompare(b.slot.startsAt))
-        .slice(0, 8),
-    [days],
-  );
-
   const day = days?.[dayIndex];
   const picked = day?.hours.find((h) => h.hour === hour);
   const visibleMonth = day?.date ?? days?.[0]?.date;
+  const dayHasHot = Boolean(day?.hours.some((h) => isHot(h.slot.startsAt)));
   const cells = useMemo(() => {
     if (!days || !visibleMonth) return [];
     const year = visibleMonth.getFullYear();
@@ -92,14 +83,14 @@ export function TimeFirst({ list, initial = null, backLabel, onBack, onPick }: P
   }
 
   return (
-    <div className="screen" style={{ overflowY: "auto" }}>
+    <div className="screen calendar-screen" style={{ overflowY: "auto" }}>
       <Brand />
-      {onBack && (
-        <button className="back" onClick={onBack}>
-          ← {backLabel ?? "Назад"}
-        </button>
-      )}
-      <h2>Запись к психологу</h2>
+      <h2 className="cal-title">Запись к психологу</h2>
+      <p className="fit-count">
+        {picked
+          ? `В это время свободны ${psyCount(picked.ids.length)}`
+          : `Под ваш запрос подходят ${psyCount(list.length)}`}
+      </p>
 
       {!days && <p className="hint">Собираем расписание психологов…</p>}
 
@@ -148,7 +139,7 @@ export function TimeFirst({ list, initial = null, backLabel, onBack, onPick }: P
                     setHour(null);
                   }}
                 >
-                  <span>{cell.date.getDate()}</span>
+                  <span className="cal-num">{cell.date.getDate()}</span>
                 </button>
               );
             })}
@@ -158,17 +149,18 @@ export function TimeFirst({ list, initial = null, backLabel, onBack, onPick }: P
 
       {day && (
         <>
-          <h3 style={{ marginTop: 22 }}>Пожалуйста, выберите время</h3>
-          <p className="hint">Время Астаны · UTC+5</p>
+          <h3 className="hours-title">Пожалуйста, выберите время</h3>
+          <p className="hint hours-tz">Время Астаны · UTC+5</p>
           {day.hours.length === 0 && <p>В этот день свободных окон нет.</p>}
           <div className="hours">
             {day.hours.map((h) => {
               const hotHour = isHot(h.slot.startsAt);
+              const promoHour = isPromo(h.slot.startsAt);
               return (
                 <button
                   key={h.hour}
-                  className={`hour ${hour === h.hour ? "on" : ""} ${hotHour ? "hot" : ""}`}
-                  aria-label={`${h.hour}:00${hotHour ? ", горящее окно" : ""}, свободно ${psyCount(h.ids.length)}`}
+                  className={`hour ${hour === h.hour ? "on" : ""} ${hotHour ? "hot" : ""} ${promoHour && !hotHour ? "promo" : ""}`}
+                  aria-label={`${h.hour}:00${hotHour ? ", горящее окно" : ""}${promoHour ? ", акция" : ""}, свободно ${psyCount(h.ids.length)}`}
                   onClick={() => setHour(h.hour)}
                 >
                   {String(h.hour).padStart(2, "0")}:00
@@ -184,15 +176,12 @@ export function TimeFirst({ list, initial = null, backLabel, onBack, onPick }: P
         </>
       )}
 
-      {hot.length > 0 && (
-        <div className="session-note">
-          <strong>⚡ Горящая сессия</strong>
-          <span className="hint">Молнией отмечено время со скидкой.</span>
-        </div>
-      )}
-      <button className="btn" disabled={!picked} onClick={() => picked && onPick(picked.slot)}>
-        Выбрать психолога
-      </button>
+      <div className="pay-sticky">
+        <DiscountInfo startsAt={picked?.slot.startsAt ?? null} hasHotSlots={dayHasHot} />
+        <button className="btn cal-cta" disabled={!picked} onClick={() => picked && onPick(picked.slot)}>
+          Выбрать психолога
+        </button>
+      </div>
     </div>
   );
 }

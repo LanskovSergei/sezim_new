@@ -25,7 +25,7 @@ html,
 body,
 #root {
   margin: 0;
-  min-height: 100%;
+  height: 100%;
 }
 
 button,
@@ -45,22 +45,16 @@ textarea {
 }
 
 .app-shell {
+  height: 100%;
   min-height: 100vh;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 24px;
-  padding: 24px 16px 48px;
 }
 
 .phone {
-  width: min(420px, 100%);
-  min-height: 760px;
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
   background: var(--paper);
-  border: 1px solid #e4e4e4;
-  border-radius: 28px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.06);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -68,9 +62,11 @@ textarea {
 
 .screen {
   flex: 1;
+  min-height: 0;
   padding: 28px 22px 24px;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
 }
 
 .progress {
@@ -114,6 +110,20 @@ p {
   cursor: pointer;
 }
 
+.btn.cal-cta {
+  height: 52px;
+  padding: 0 16px;
+  border-radius: 28px;
+  background: #f2df7f;
+  color: #2b3034;
+  font-weight: 600;
+}
+
+.btn.cal-cta:disabled {
+  background: #eaeaea;
+  color: #757575;
+}
+
 .btn.secondary {
   background: white;
   color: var(--ink);
@@ -129,7 +139,23 @@ p {
   position: relative;
   z-index: 0;
   overflow: hidden;
-  background: #f8efc4;
+  background: #e6e6e6;
+}
+
+/* Класс .progress задаёт display:flex, и подпись как flex-элемент прижимается влево.
+   Абсолютный слой держит текст по центру при любой ширине заливки. */
+.btn.progress .btn-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  /* .progress span — это точки шагов: height 4px и серый фон. Сбрасываем, иначе подпись схлопывается. */
+  height: auto;
+  flex: none;
+  border-radius: 0;
+  background: none;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 .btn.progress::before {
@@ -139,6 +165,12 @@ p {
   width: var(--fill, 50%);
   background: var(--accent);
   z-index: -1;
+}
+
+/* Подпись вынута из потока — невидимый символ сохраняет высоту пилюли. */
+.btn.progress::after {
+  content: "\00a0";
+  visibility: hidden;
 }
 
 .btn.progress.fill-40 {
@@ -163,6 +195,8 @@ p {
 }
 
 .ask-card .option-row {
+  flex-wrap: wrap;
+  overflow: visible;
   margin-left: 0;
   margin-right: 0;
   padding-left: 0;
@@ -223,6 +257,8 @@ p {
   border-radius: 999px;
   padding: 8px 12px;
   cursor: pointer;
+  white-space: nowrap;
+  flex: none;
 }
 
 .chip.on {
@@ -415,8 +451,8 @@ p {
 /* Личный кабинет: экран по высоте окна, вкладки прижаты к низу */
 
 .phone.fit {
-  height: clamp(520px, calc(100vh - 72px), 760px);
-  min-height: 0;
+  height: 100%;
+  min-height: 100vh;
 }
 
 .cabinet {
@@ -733,8 +769,9 @@ p {
 
 .hours {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 78px));
+  justify-content: space-between;
+  gap: 8px 6px;
   margin-top: 6px;
 }
 
@@ -742,28 +779,41 @@ p {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 10px 0;
+  gap: 3px;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 4px;
   background: white;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid #f2df7f;
+  border-radius: 7px;
+  color: #2b3034;
   font-variant-numeric: tabular-nums;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .hour .bolt {
-  color: #e0b53a;
-  font-size: 12px;
+  color: #e6c45a;
+  font-size: 11px;
+  line-height: 1;
 }
 
 .hour:hover {
-  border-color: var(--accent);
+  border-color: #e6c45a;
 }
 
 .hour.on {
-  background: #fff9e8;
-  border-color: #e6c45a;
-  color: var(--ink);
+  background: #f2df7f;
+  border-color: #f2df7f;
+  color: #2b3034;
+}
+
+.hour:disabled,
+.hour.busy {
+  border-color: #e4e4e4;
+  color: #a9a9a9;
+  cursor: default;
+  background: white;
 }
 
 .pick-summary {
@@ -1208,7 +1258,19 @@ p {
   font-weight: 700;
   line-height: 1.15;
   text-align: center;
-  margin: 40px 0 4px;
+  margin: 0 0 4px;
+}
+
+.home-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-bottom {
+  margin-top: auto;
 }
 
 .home-bar {
@@ -1258,7 +1320,7 @@ p {
   text-align: center;
   color: #8a8a8a;
   font-size: 15px;
-  margin: 10px 0 20px;
+  margin: 10px 0 0;
 }
 
 .home-links {
@@ -1345,6 +1407,7 @@ p {
   scrollbar-width: none;
   margin: 0 -22px 6px;
   padding: 0 22px 4px;
+  touch-action: pan-y;
 }
 
 .option-row .choice {
@@ -1579,21 +1642,31 @@ p {
 }
 
 .hour.hot {
-  border-color: #e6c45a;
+  border-color: #f2df7f;
   background: white;
 }
 
-.hour small {
-  display: block;
-  font-size: 11px;
-  color: var(--muted);
+.hour.promo {
+  border-color: #f2df7f;
+  background: white;
+  color: #2b3034;
 }
 
-.hour.on,
-.hour.hot.on {
-  background: #fff9e8;
-  border-color: #e6c45a;
-  color: var(--ink);
+.hour small {
+  display: none;
+}
+
+.hour.on {
+  background: #f2df7f;
+  border-color: #f2df7f;
+  color: #2b3034;
+}
+
+.hour.hot.on,
+.hour.promo.on {
+  background: #f2df7f;
+  border-color: #f2df7f;
+  color: #2b3034;
 }
 
 .hour .count {
@@ -1689,7 +1762,7 @@ p {
   background: var(--accent);
 }
 
-.promo {
+.promo-code {
   font: 600 15px/1 ui-monospace, "SFMono-Regular", Menlo, monospace;
   letter-spacing: 0.06em;
   padding: 8px 10px;
@@ -1925,34 +1998,55 @@ p {
   color: var(--muted);
 }
 
+.calendar-screen .cal-title {
+  color: #2b3034;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.hours-title {
+  margin-top: 22px;
+  color: #2b3034;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.hours-tz {
+  margin-top: -4px;
+  margin-bottom: 12px;
+}
+
 .cal-head {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
   margin: 4px 0 12px;
 }
 
 .cal-head strong {
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 500;
+  color: #666c70;
   min-width: 140px;
   text-align: center;
 }
 
 .cal-nav {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--ink);
+  color: #666c70;
   cursor: pointer;
 }
 
 .cal-nav:disabled {
   color: #d0d0d0;
   cursor: default;
+  opacity: 0.35;
 }
 
 .cal-week,
@@ -1960,46 +2054,52 @@ p {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   text-align: center;
+  justify-items: center;
 }
 
 .cal-week {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   font-size: 12px;
   letter-spacing: 0.04em;
   color: #b0b0b0;
+  text-transform: uppercase;
 }
 
 .cal-cell {
   display: grid;
   place-items: center;
-  height: 36px;
+  width: 44px;
+  height: 40px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
-  color: #c8c8c8;
+  color: #bcbcbc;
   font-weight: 500;
   cursor: default;
+  position: relative;
 }
 
 .cal-cell.open {
-  color: var(--ink);
+  color: #2b3034;
   cursor: pointer;
+  background: white;
 }
 
 .cal-cell.on {
-  background: transparent;
-  color: var(--ink);
-  font-weight: 700;
+  background: #f2df7f;
+  color: #2b3034;
+  font-weight: 600;
 }
 
-.cal-cell.on span {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--accent);
+.cal-cell.on .cal-num {
+  display: inline;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
 }
+
+/* Точки на днях убраны: в макете Figma их нет. */
 
 .session-note {
   border: 1px solid var(--line);
@@ -2075,4 +2175,498 @@ p {
 .badge.confirmed {
   background: #e7f6ec;
   color: var(--ok);
+}
+
+/* Правки по созвону: счётчик, карусель, пополнение */
+
+.fit-count {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.topic-group {
+  margin-bottom: 26px;
+}
+
+.topic-group .queue-title {
+  margin: 0 0 10px;
+}
+
+.topic-group .chips {
+  margin-bottom: 0;
+}
+
+.chips.nudge {
+  flex-wrap: wrap;
+  overflow: visible;
+  touch-action: pan-y;
+}
+
+.screen.swipeable {
+  overflow: hidden;
+}
+
+.screen-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dock {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  z-index: 1;
+  margin-top: 4px;
+  padding-top: 14px;
+  background: linear-gradient(to bottom, transparent, var(--paper) 42%);
+}
+
+/* Кнопка .btn.progress получает margin-bottom: 24px от .progress (полоска шагов).
+   Когда под доком нет подписи, этот отступ складывается с нижним отступом экрана. */
+.dock:last-child .btn {
+  margin-bottom: 0;
+}
+
+.swipe-hint {
+  flex: none;
+  margin: 0;
+  padding: 8px 0 2px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+
+.carousel {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  margin: 0 -22px 8px;
+  padding: 8px 16px 18px;
+  scrollbar-width: none;
+}
+
+.carousel-item {
+  display: flex;
+  flex: 0 0 74%;
+  scroll-snap-align: center;
+}
+
+.carousel-item:only-child {
+  flex-basis: 100%;
+}
+
+.psy-card.slide {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  margin-bottom: 0;
+  background: #f6f5ed;
+  border-color: transparent;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+}
+
+.psy-card.slide.is-focus {
+  border-color: transparent;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+}
+
+.psy-card.slide .profile-link {
+  margin-top: auto;
+}
+
+.psy-card.slide .row {
+  padding-right: 96px;
+}
+
+.psy-card.slide .fav {
+  display: none;
+}
+
+.price-corner {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  text-align: right;
+}
+
+.price-corner s {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.badge.ghost {
+  background: transparent;
+  border: 1px solid #e0e0e0;
+  color: var(--ink);
+}
+
+.badge.more {
+  cursor: pointer;
+  background: #f6f6f6;
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
+.rail {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  margin: 0 -22px 16px;
+  padding: 0 22px 8px;
+  scrollbar-width: none;
+}
+
+.rail > * {
+  flex: 0 0 88%;
+  scroll-snap-align: start;
+}
+
+.topup {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent) 0 var(--fill, 20%), #d9d9d9 var(--fill, 20%) 100%);
+  margin: 8px 0 4px;
+}
+
+.topup::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #1c1c1c;
+}
+
+.qr {
+  width: 168px;
+  height: 168px;
+  margin: 8px auto 16px;
+  border: 10px solid #1c1c1c;
+  background:
+    linear-gradient(90deg, #1c1c1c 50%, transparent 50%) 0 0 / 14px 14px,
+    linear-gradient(#1c1c1c 50%, #fff 50%) 0 0 / 14px 14px;
+}
+
+.btn.progress:disabled {
+  background: #e6e6e6;
+  color: #8a8a8a;
+}
+
+.btn.progress::before {
+  transition: width 0.2s ease;
+}
+
+.psy-card .btn {
+  margin-top: 18px;
+}
+
+.psy-card .profile-link {
+  margin-top: 12px;
+}
+
+.psy-card .grow strong,
+.psy-card .grow .hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gap-tag {
+  color: #9b2c2c;
+  background: #fdecec;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 10px;
+  margin: 4px 0 10px;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.auth-tabs button {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 999px;
+  padding: 10px 8px;
+  cursor: pointer;
+}
+
+.auth-tabs button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.auth-field {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  outline: none;
+}
+
+.provider-row {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.provider-circle {
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: white;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.provider-circle:hover {
+  border-color: var(--accent);
+}
+
+.provider-circle .provider-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.provider-circle .provider-mark svg {
+  display: block;
+}
+
+/* Фирменные знаки: цветная «G» на белом, белое яблоко на чёрном, самолётик на синем. */
+.provider-mark.google {
+  background: white;
+}
+
+.provider-mark.apple {
+  background: #000;
+  color: white;
+}
+
+.provider-mark.telegram {
+  background: white;
+  color: #229ed9;
+}
+
+.screen.overlay-host {
+  position: relative;
+}
+
+.sheet-back {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  padding: 12px;
+  background: rgba(28, 28, 28, 0.45);
+}
+
+.sheet {
+  width: 100%;
+  background: white;
+  border-radius: 20px;
+  padding: 18px 16px 16px;
+}
+
+.sheet h2 {
+  font-size: 22px;
+}
+
+.sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.info-window {
+  border: 1px solid #e4e4e4;
+  background: #fbfbfb;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin: 0 0 12px;
+}
+
+.info-window.info-hot {
+  border-color: #f2df7f;
+  background: #fffdf5;
+}
+
+.info-window.info-session {
+  border-color: #e4e4e4;
+  background: #fbfbfb;
+}
+
+.info-window p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: #666c70;
+  line-height: 1.4;
+}
+
+.info-window p:last-child {
+  margin-bottom: 0;
+}
+
+.info-session-line {
+  color: #666c70 !important;
+  margin-top: 2px !important;
+}
+
+.info-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.info-title strong {
+  color: #2b3034;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.info-session-icon,
+.info-bolt-icon {
+  flex: none;
+  display: block;
+}
+
+.info-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  font-style: italic;
+  font-family: Georgia, serif;
+}
+
+.info-reason {
+  background: white;
+  border: 1px solid #ececec;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-top: 8px !important;
+  color: #2b3034 !important;
+}
+
+.pay-sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: 12px;
+  padding-top: 12px;
+  background: linear-gradient(to bottom, transparent, var(--paper) 14px);
+}
+
+.topup-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pay-local .pay-pill {
+  width: 100%;
+  background: white;
+  border: 2px solid var(--line);
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+  padding: 16px 14px;
+}
+
+.pay-local .pay-pill.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.pay-quiet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.pay-quiet .minor {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  padding: 8px 2px;
+  cursor: pointer;
+}
+
+.pay-quiet .minor.on {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.pay-details {
+  margin: 8px 0 16px;
+}
+
+.pay-details .auth-field {
+  border-radius: 14px;
+  margin-bottom: 0;
+  margin-top: 6px;
+}
+
+.pay-card-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pay-net {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.bonus-pill {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--ink);
+  font-weight: 700;
 }
